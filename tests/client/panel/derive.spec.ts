@@ -1,22 +1,21 @@
 /**
- * Section, filter, count and control-model derivations of the panel.
+ * Digest derivations of the session panel.
  *
- * Pure functions only: no DOM, no transport. These are the rules UI.md §7.2-§7.3
- * states, and every DOM assertion in `panel.spec.tsx` leans on them.
+ * Pure functions only: no DOM, no transport. These are the rules the digest
+ * renders, and every DOM assertion in `panel.spec.tsx` leans on them.
  */
 import { describe, expect, it } from 'vitest'
 
 import {
+  PANEL_RESOLVED_LIMIT,
   PANEL_ROW_LIMIT,
   choiceModelOf,
   compareNeedsYou,
-  derivePanelSections,
-  derivePanelView,
-  dotStateOf,
+  derivePanelDigest,
+  handoffActionKeyOf,
   isHandoffOnly,
   isToolRaised,
   panelControlOf,
-  rowActionKeyOf,
 } from '../../../src/client/ui/panel/derive'
 import { makeItem } from '../fixtures'
 import {
@@ -29,59 +28,61 @@ import {
   waitingItem,
 } from './helpers'
 
-describe('panel section derivation', () => {
-  it('splits needs-you, waiting and leaves snoozed to the inbox', () => {
-    const sections = derivePanelSections(
+describe('panel digest derivation', () => {
+  it('splits needs-you and waiting, and leaves snoozed to the page', () => {
+    const digest = derivePanelDigest(
       [toolItem({ id: 'a' }), waitingItem({ id: 'b' }), makeItem({ id: 'c', state: 'snoozed' }), resolvedItem({ id: 'd' })],
-      'all',
+      [],
+      0,
     )
-    expect(sections.needsYou.map(item => item.id)).toEqual(['a'])
-    expect(sections.waiting.map(item => item.id)).toEqual(['b'])
-    expect(sections.counts).toEqual({ needsYou: 1, waiting: 1, open: 2, candidates: 0 })
+    expect(digest.needsYou.map(item => item.id)).toEqual(['a'])
+    expect(digest.waiting.map(item => item.id)).toEqual(['b'])
+    expect(digest.counts).toEqual({ needsYou: 1, waiting: 1, candidates: 0 })
   })
 
   it('keeps one meaning of Needs you: severity 1|2 structural only, by severity then oldest', () => {
     const lowSeverityOld = toolItem({ id: 'old-3', severity: 3, firstSeenAt: 1 })
     const urgent = toolItem({ id: 'urgent-1', severity: 1, firstSeenAt: 9 })
     const candidate = candidateItem({ id: 'candidate', firstSeenAt: 0 })
-    const sections = derivePanelSections([lowSeverityOld, candidate, urgent], 'all')
+    const digest = derivePanelDigest([lowSeverityOld, candidate, urgent], [], 0)
     // Severity-3 FYI and candidates are not the panel's "Needs you" — the page
-    // owns the FYI group and the Candidates tab (round-3 decision). The
-    // candidate is still counted for the "Inferred (N)" handoff row.
-    expect(sections.needsYou.map(item => item.id)).toEqual(['urgent-1'])
-    expect(sections.counts).toEqual({ needsYou: 1, waiting: 0, open: 1, candidates: 1 })
-    expect(sections.candidateCount).toBe(1)
+    // owns the FYI group and the Review section. The candidate is still counted
+    // for the Review hand-off row.
+    expect(digest.needsYou.map(item => item.id)).toEqual(['urgent-1'])
+    expect(digest.counts).toEqual({ needsYou: 1, waiting: 0, candidates: 1 })
+    expect(digest.candidateCount).toBe(1)
   })
 
-  it('keeps the comparator stable for equal rows', () => {
+  it('orders the waiting band newest-updated first', () => {
+    const older = waitingItem({ id: 'older', updatedAt: 1_000 })
+    const newer = waitingItem({ id: 'newer', updatedAt: 3_000 })
+    const digest = derivePanelDigest([older, newer], [], 0)
+    expect(digest.waiting.map(item => item.id)).toEqual(['newer', 'older'])
+  })
+
+  it('keeps the needs-you comparator stable for equal rows', () => {
     const left = toolItem({ id: 'a' })
     const right = toolItem({ id: 'b' })
     expect(compareNeedsYou(left, right)).toBeLessThan(0)
     expect(compareNeedsYou(right, left)).toBeGreaterThan(0)
   })
 
-  it('filters a single section without changing the counts', () => {
-    const items = [toolItem({ id: 'a' }), waitingItem({ id: 'b' }), candidateItem({ id: 'c' })]
-    const onlyWaiting = derivePanelSections(items, 'waiting')
-    expect(onlyWaiting.showWaiting).toBe(true)
-    expect(onlyWaiting.showNeedsYou).toBe(false)
-    expect(onlyWaiting.counts).toEqual({ needsYou: 1, waiting: 1, open: 2, candidates: 1 })
-    const onlyNeedsYou = derivePanelSections(items, 'needs-you')
-    expect(onlyNeedsYou.showNeedsYou).toBe(true)
-    expect(onlyNeedsYou.showWaiting).toBe(false)
+  it('caps each band, never its count, and reports truncation', () => {
+    const many = Array.from({ length: PANEL_ROW_LIMIT + 2 }, (_, index) => toolItem({ id: `i-${String(index)}` }))
+    const capped = derivePanelDigest(many, [], 0)
+    expect(capped.needsYou).toHaveLength(PANEL_ROW_LIMIT)
+    expect(capped.counts.needsYou).toBe(PANEL_ROW_LIMIT + 2)
+    expect(capped.truncated).toBe(true)
+    const explicit = derivePanelDigest(many, [], 0, 2)
+    expect(explicit.needsYou).toHaveLength(2)
+    expect(explicit.counts.needsYou).toBe(PANEL_ROW_LIMIT + 2)
   })
 
-  it('caps each list and reports truncation', () => {
-    const many = Array.from({ length: PANEL_ROW_LIMIT + 5 }, (_, index) => toolItem({ id: `i-${String(index)}` }))
-    const sections = derivePanelSections(many, 'all')
-    expect(sections.needsYou).toHaveLength(PANEL_ROW_LIMIT)
-    expect(sections.truncated).toBe(true)
-  })
-
-  it('merges the register page into the view with its own total', () => {
-    const view = derivePanelView([toolItem()], [resolvedItem(), resolvedItem({ id: 'r2' })], 7, 'all')
-    expect(view.resolved.map(item => item.id)).toEqual(['item-resolved', 'r2'])
-    expect(view.resolvedTotal).toBe(7)
+  it('joins the register page, capping the disclosure at its limit', () => {
+    const resolved = Array.from({ length: PANEL_RESOLVED_LIMIT + 2 }, (_, index) => resolvedItem({ id: `r-${String(index)}` }))
+    const digest = derivePanelDigest([toolItem()], resolved, 7)
+    expect(digest.resolvedTotal).toBe(7)
+    expect(digest.resolved).toHaveLength(PANEL_RESOLVED_LIMIT)
   })
 })
 
@@ -98,11 +99,27 @@ describe('panel non-duplication rule', () => {
     expect(choiceModelOf(liveAsk())).toEqual({ kind: 'none' })
   })
 
-  it('keeps candidates, waiting rows and task rows read-only', () => {
+  it('hands off a harness-owned ask even when it is not blocking', () => {
+    const ask = liveAsk({ blocking: false })
+    expect(isHandoffOnly(ask)).toBe(true)
+    expect(panelControlOf(ask)).toEqual('handoff')
+    expect(choiceModelOf(ask)).toEqual({ kind: 'none' })
+  })
+
+  it('treats an approval mirror as harness-owned even when a detector merged into it', () => {
+    const mirror = toolItem({
+      kind: 'approval',
+      source: { sessionId: 'session-1', approvalId: 'approval-1' },
+      reply: { controls: ['approve', 'deny'], freeText: false, requiresConfirm: false },
+    })
+    expect(isHandoffOnly(mirror)).toBe(true)
+    expect(panelControlOf(mirror)).toEqual('handoff')
+    expect(choiceModelOf(mirror)).toEqual({ kind: 'none' })
+  })
+
+  it('keeps candidates and waiting rows read-only', () => {
     expect(panelControlOf(candidateItem())).toEqual('readonly')
     expect(panelControlOf(waitingItem())).toEqual('readonly')
-    const task = toolItem({ kind: 'task', reply: { controls: [], freeText: false, requiresConfirm: false } })
-    expect(panelControlOf(task) === 'readonly' || panelControlOf(task) === 'answerable').toBe(true)
     const terse = makeItem({ kind: 'task', detectedBy: ['projection'], source: { sessionId: 'session-1' } })
     expect(panelControlOf(terse)).toEqual('readonly')
   })
@@ -110,6 +127,12 @@ describe('panel non-duplication rule', () => {
   it('treats a tool item with no controls as read-only', () => {
     const bare = toolItem({ reply: { controls: [], freeText: false, requiresConfirm: false } })
     expect(panelControlOf(bare)).toEqual('readonly')
+  })
+
+  it('never renders a dead Answer control for a choice this panel cannot answer', () => {
+    const taskAction = toolItem({ reply: { controls: ['task-action'], freeText: false, requiresConfirm: false } })
+    expect(panelControlOf(taskAction)).toEqual('readonly')
+    expect(choiceModelOf(taskAction)).toEqual({ kind: 'none' })
   })
 
   it('maps choices: approval, options, text', () => {
@@ -123,31 +146,10 @@ describe('panel non-duplication rule', () => {
     expect(choiceModelOf(many)).toEqual({ kind: 'options', options: ['a', 'b', 'c', 'd'] })
   })
 
-  it('labels the context action per row class and seam availability', () => {
-    expect(rowActionKeyOf('handoff', liveAsk(), true)).toEqual('panel.action.answerInChat')
-    expect(rowActionKeyOf('handoff', liveAsk(), false)).toEqual('panel.action.openInbox')
-    expect(rowActionKeyOf('answerable', toolItem(), false)).toEqual('panel.action.showInChat')
-    expect(rowActionKeyOf('readonly', resolvedItem(), false)).toEqual('panel.action.openInbox')
-  })
-
-  it('tones the dot by state and tier', () => {
-    expect(dotStateOf(toolItem({ severity: 1 }))).toEqual('warning')
-    expect(dotStateOf(toolItem({ severity: 2 }))).toEqual('idle')
-    expect(dotStateOf(waitingItem())).toEqual('ongoing')
-    expect(dotStateOf(resolvedItem())).toEqual('done')
-    expect(dotStateOf(candidateItem())).toEqual('idle')
-  })
-})
-
-
-describe('show more cap', () => {
-  it('honours an explicit section cap for Show more', () => {
-    const items = [toolItem(), toolItem({ id: 'b' }), toolItem({ id: 'c' })]
-    const capped = derivePanelSections(items, 'all', 2)
-    expect(capped.needsYou).toHaveLength(2)
-    expect(capped.truncated).toBe(true)
-    const full = derivePanelSections(items, 'all')
-    expect(full.needsYou).toHaveLength(3)
-    expect(full.truncated).toBe(false)
+  it('labels the hand-off action per seam availability', () => {
+    expect(handoffActionKeyOf(liveAsk(), true)).toEqual('panel.action.answerInChat')
+    expect(handoffActionKeyOf(liveAsk(), false)).toEqual('panel.action.openInbox')
+    expect(handoffActionKeyOf(liveAsk({ source: { sessionId: 'session-1', approvalId: 'approval-1' } }), true))
+      .toEqual('panel.action.openInbox')
   })
 })

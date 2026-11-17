@@ -7,6 +7,10 @@ import { describe, expect, it } from 'vitest'
 
 import type { DerivedItemDraft } from '../src/host/capture-contract'
 import {
+  CANDIDATE_EXPIRED_UNREVIEWED_CODE,
+  DEFAULT_CANDIDATE_DECAY_DAYS,
+} from '../src/host/candidate-decay'
+import {
   ConflictError,
   InvalidArgumentError,
   InvalidTransitionError,
@@ -23,6 +27,7 @@ import {
   parseSettingsRecord,
   proseAskKey,
 } from '../src/shared/records'
+import { LIMITS } from '../src/shared/protocol'
 import type { OpenItemRecord, ReplyPayload } from '../src/shared/schema'
 import { createFakeDomain, fakeContext, type FakeDomain } from './fake-domain'
 import { makeItem, T0 as FIXTURE_T0 } from './fixtures'
@@ -38,17 +43,30 @@ function tick(milliseconds = 1): void {
 }
 
 /** Build one store over a fresh fake domain. */
-async function makeStore(options: { maxLiveItems?: number; domain?: FakeDomain } = {}): Promise<{
+async function makeStore(options: {
+  maxLiveItems?: number
+  domain?: FakeDomain
+  candidateDecayDays?: number
+  maxCandidateDecayPerPass?: number
+  now?: () => number
+} = {}): Promise<{
   store: OpenItemsStore
   domain: FakeDomain
 }> {
   const domain = options.domain ?? createFakeDomain()
   const store = await OpenItemsStore.open(fakeContext(domain), {
-    now: clock,
+    now: options.now ?? clock,
     ...(options.maxLiveItems === undefined ? {} : { maxLiveItems: options.maxLiveItems }),
+    ...(options.candidateDecayDays === undefined ? {} : { candidateDecayDays: options.candidateDecayDays }),
+    ...(options.maxCandidateDecayPerPass === undefined
+      ? {}
+      : { maxCandidateDecayPerPass: options.maxCandidateDecayPerPass }),
   })
   return { store, domain }
 }
+
+/** Milliseconds in one day (decay window tests). */
+const DAY = 24 * 60 * 60 * 1000
 
 /** One valid authored draft. */
 function authored(overrides: Record<string, unknown> = {}): Parameters<OpenItemsStore['create']>[0] {
@@ -303,6 +321,51 @@ describe('snooze wake', () => {
   })
 })
 
+describe('wake now (W2)', () => {
+  it('wakes a snoozed item immediately: open, deferral cleared, woken in history', async () => {
+    const { store } = await makeStore()
+    const { item } = await store.create(authored())
+    const snoozed = await store.snooze(item.id, item.version, clockNow + 60_000)
+    tick(5)
+
+    const woken = await store.wake(item.id, snoozed.version)
+    expect(woken).toMatchObject({ id: item.id, state: 'open' })
+    expect(woken.snoozedUntil).toBeUndefined()
+    expect(woken.version).toBe(snoozed.version + 1)
+    expect(woken.history.at(-1)).toMatchObject({
+      action: 'woken',
+      detail: expect.stringContaining('snoozed until'),
+    })
+    expect(store.counts()).toMatchObject({ needsYou: 1, snoozed: 0 })
+  })
+
+  it('is idempotent for an already-open item: same version, no extra write', async () => {
+    const { store, domain } = await makeStore()
+    const { item } = await store.create(authored())
+    // An explicitly woken snooze, then a repeat against the woken version.
+    const snoozed = await store.snooze(item.id, item.version, clockNow + 60_000)
+    const woken = await store.wake(item.id, snoozed.version)
+    const writes = domain.writes()
+
+    const repeated = await store.wake(item.id, woken.version)
+    expect(repeated).toEqual(woken)
+    expect(repeated.version).toBe(woken.version)
+    expect(domain.writes()).toBe(writes)
+    expect(store.get(item.id)?.version).toBe(woken.version)
+  })
+
+  it('reports a stale CAS token as conflict, a missing id as not-found and a settled item as an illegal transition', async () => {
+    const { store } = await makeStore()
+    const { item } = await store.create(authored())
+    await expect(store.wake(item.id, item.version + 3)).rejects.toBeInstanceOf(ConflictError)
+    await expect(store.wake('018f0a3e-7b1c-7c2d-8a9b-0c1d2e3f4a5b', 1)).rejects.toBeInstanceOf(NotFoundError)
+
+    const resolved = await store.dismiss(item.id, item.version)
+    await expect(store.wake(item.id, resolved.version)).rejects.toBeInstanceOf(InvalidTransitionError)
+    expect(store.get(item.id)?.state).toBe('resolved')
+  })
+})
+
 describe('capture sink', () => {
   it('creates one derived record per artifact and merges re-raises', async () => {
     const { store } = await makeStore()
@@ -400,6 +463,384 @@ describe('capture sink', () => {
     })])
     expect(suppressed).toBe(0)
     expect(store.all()).toHaveLength(0)
+  })
+})
+
+describe('candidate expiry report (W4)', () => {
+  /** The closure draft that auto-closes one prose candidate artifact. */
+  function closure(artifactId: string, code: string): DerivedItemDraft {
+    return candidate({
+      artifactId,
+      closes: { artifactId, kind: 'detected-closed', code, at: clockNow },
+    })
+  }
+
+  it('is absent until the capture closes a suggestion; a user dismissal never counts', async () => {
+    const { store } = await makeStore()
+    expect(store.candidateExpiryReport()).toBeUndefined()
+
+    await store.upsertDerived([candidate({ artifactId: 'prose:t1:aaaaaaaaaaaa' })])
+    const record = store.all()[0]!
+    await store.dismiss(record.id, record.version, 'not an item for me')
+    expect(store.candidateExpiryReport()).toBeUndefined()
+  })
+
+  it('counts a capture supersede with its code, time and the resolved row it left behind', async () => {
+    const { store } = await makeStore()
+    const artifactId = 'prose:t2:abcdef123456'
+    await store.upsertDerived([candidate({ artifactId, turn: 2 })])
+    const record = store.all()[0]!
+    tick(7)
+    const at = clockNow
+
+    expect(await store.upsertDerived([closure(artifactId, 'user/message:superseded')])).toBe(1)
+    expect(store.candidateExpiryReport()).toEqual({
+      closed: 1,
+      lastClosedAt: at,
+      reasons: [{ code: 'user/message:superseded', count: 1 }],
+    })
+    // The report is an aggregate, never a substitute for the closed record.
+    expect(store.get(record.id)?.resolution).toMatchObject({
+      kind: 'detected-closed',
+      actor: 'detector',
+      payload: { type: 'detector', code: 'user/message:superseded' },
+    })
+
+    tick(5)
+    expect(await store.upsertDerived([closure('prose:t2:ffffffffffff', 'prose-gate:superseded-by-cap')])).toBe(0)
+    expect(store.candidateExpiryReport()).toMatchObject({ closed: 1 })
+  })
+
+  it('counts the reconcile pass too, with its own code', async () => {
+    const { store } = await makeStore()
+    const artifactId = 'prose:t4:abcdef123456'
+    const inferred = candidate({ kind: 'question', artifactId, turn: 4 })
+    await store.upsertDerived([inferred])
+    const record = store.all()[0]!
+    // Correct the inferred kind: the promoted row is rekeyed, so the replay of
+    // the inferred artifact is a duplicate the reconcile pass must close.
+    await store.promote(record.id, record.version, { kind: 'decision' })
+    tick()
+    await store.upsertDerived([inferred])
+
+    expect(await store.reconcileProseCandidates()).toBe(1)
+    expect(store.candidateExpiryReport()).toMatchObject({
+      closed: 1,
+      lastClosedAt: clockNow,
+      reasons: [{ code: 'prose-gate:duplicate-of-promoted', count: 1 }],
+    })
+  })
+
+  it('bounds the reason buckets while keeping the total and the most frequent first', async () => {
+    const { store } = await makeStore()
+    const codes = Array.from({ length: LIMITS.expiryReportMaxReasons + 3 }, (_, index) => `detector/close:${index}`)
+    for (const [index, code] of codes.entries()) {
+      const artifactId = `artifact-${index}`
+      await store.upsertDerived([candidate({ artifactId, title: `Ask ${index}?` })])
+      const target = store.all().find(entry => entry.state === 'open')!
+      expect(await store.upsertDerived([closure(artifactId, code)])).toBe(1)
+      expect(store.get(target.id)?.state).toBe('resolved')
+    }
+    // A frequent code wins a bucket even when it arrives last.
+    for (let occurrence = 0; occurrence < 3; occurrence += 1) {
+      const artifactId = `hot-artifact-${occurrence}`
+      await store.upsertDerived([candidate({ artifactId, title: `Hot ${occurrence}?` })])
+      await store.upsertDerived([closure(artifactId, 'user/message:superseded')])
+    }
+
+    const report = store.candidateExpiryReport()!
+    expect(report.closed).toBe(codes.length + 3)
+    expect(report.reasons).toHaveLength(LIMITS.expiryReportMaxReasons)
+    expect(report.reasons[0]).toEqual({ code: 'user/message:superseded', count: 3 })
+    // Every closure is in the total even when the breakdown is bounded.
+    expect(report.reasons.reduce((sum, reason) => sum + reason.count, 0)).toBeLessThanOrEqual(report.closed)
+    expect(report.lastClosedAt).toBe(clockNow)
+  })
+})
+
+describe('candidate decay (Phase 6 R3)', () => {
+  /** A private clock: long-window tests must not age the shared fixtures. */
+  function localClock(start = 1_000): { now: () => number; tick: (milliseconds: number) => void; at: () => number } {
+    let current = start
+    return {
+      now: () => current,
+      tick: milliseconds => {
+        current += milliseconds
+      },
+      at: () => current,
+    }
+  }
+
+  it('closes an unreviewed candidate at the window with a detector record and history', async () => {
+    const local = localClock()
+    const { store } = await makeStore({ now: local.now })
+    await store.upsertDerived([candidate({ artifactId: 'prose:t30:abcdef123456', title: 'Old unreviewed ask?' })])
+    const record = store.all()[0]!
+    local.tick(DEFAULT_CANDIDATE_DECAY_DAYS * DAY)
+    const at = local.at()
+
+    const sweep = await store.sweep()
+    expect(sweep.candidateDecay).toMatchObject({ eligible: 1, closed: 1, deferred: false })
+    expect(sweep.candidateDecay.durationMs).toBeGreaterThanOrEqual(0)
+
+    const decayed = store.get(record.id)!
+    expect(decayed).toMatchObject({
+      state: 'resolved',
+      resolvedAt: at,
+      version: record.version + 1,
+      acknowledgement: { state: 'observed', at, evidence: { kind: 'tool-result' } },
+      resolution: {
+        kind: 'detected-closed',
+        actor: 'detector',
+        at,
+        payload: { type: 'detector', code: CANDIDATE_EXPIRED_UNREVIEWED_CODE },
+      },
+    })
+    expect(decayed.history.at(-1)).toMatchObject({ at, action: 'resolved', detail: 'detected-closed' })
+    expect(store.candidateExpiryReport()).toEqual({
+      closed: 1,
+      lastClosedAt: at,
+      reasons: [{ code: CANDIDATE_EXPIRED_UNREVIEWED_CODE, count: 1 }],
+    })
+    expect(store.counts()).toMatchObject({ candidates: 0, resolved: 1 })
+  })
+
+  it('leaves a candidate younger than the window untouched (no write, no report)', async () => {
+    const local = localClock()
+    const { store, domain } = await makeStore({ now: local.now })
+    await store.upsertDerived([candidate({ artifactId: 'prose:t31:abcdef123456' })])
+    const record = store.all()[0]!
+    local.tick(DEFAULT_CANDIDATE_DECAY_DAYS * DAY - 1)
+    const writes = domain.writes()
+
+    const sweep = await store.sweep()
+    expect(sweep.candidateDecay).toMatchObject({ eligible: 0, closed: 0, deferred: false })
+    expect(store.get(record.id)).toEqual(record)
+    expect(store.candidateExpiryReport()).toBeUndefined()
+    expect(domain.writes()).toBe(writes)
+  })
+
+  it('never touches structural, snoozed, promoted or deleted rows', async () => {
+    const local = localClock()
+    const { store } = await makeStore({ now: local.now })
+    const { item: structural } = await store.create(authored({ title: 'Structural question?' }))
+
+    const snoozedDraft = candidate({ artifactId: 'prose:t32:abcdef123456', title: 'Snoozed candidate?' })
+    await store.upsertDerived([snoozedDraft])
+    const snoozed = store.all().find(entry => entry.title === snoozedDraft.title)!
+    // A deferral is an explicit user choice: it outlives the decay window.
+    await store.snooze(snoozed.id, snoozed.version, local.at() + 365 * DAY)
+
+    const promotedDraft = candidate({ artifactId: 'prose:t33:abcdef123456', title: 'Confirmed candidate?' })
+    await store.upsertDerived([promotedDraft])
+    const promotedSource = store.all().find(entry => entry.title === promotedDraft.title)!
+    await store.promote(promotedSource.id, promotedSource.version)
+
+    const deletedDraft = candidate({ artifactId: 'prose:t34:abcdef123456', title: 'Deleted candidate?' })
+    await store.upsertDerived([deletedDraft])
+    const deleted = store.all().find(entry => entry.title === deletedDraft.title)!
+    await store.deleteForever(deleted.id, deleted.version)
+
+    local.tick(60 * DAY)
+    const sweep = await store.sweep()
+    expect(sweep.candidateDecay.closed).toBe(0)
+    expect(store.get(structural.id)?.state).toBe('open')
+    expect(store.get(snoozed.id)?.state).toBe('snoozed')
+    expect(store.get(promotedSource.id)).toMatchObject({ state: 'open', tier: 'structural' })
+    expect(store.get(deleted.id)?.deletedAt).toBeDefined()
+    expect(store.candidateExpiryReport()).toBeUndefined()
+  })
+
+  it('writes no suppressor: the same ask raised later reopens the decayed record', async () => {
+    const local = localClock()
+    const { store, domain } = await makeStore({ now: local.now })
+    const draft = candidate({ artifactId: 'prose:t35:abcdef123456', title: 'Raise me again?' })
+    await store.upsertDerived([draft])
+    const first = store.all()[0]!
+    local.tick(DEFAULT_CANDIDATE_DECAY_DAYS * DAY)
+    await store.sweep()
+    expect(store.get(first.id)?.state).toBe('resolved')
+    expect(domain.tables.get('suppressors')?.size ?? 0).toBe(0)
+
+    local.tick(1)
+    expect(await store.upsertDerived([draft])).toBe(1)
+    const reopened = store.get(first.id)!
+    expect(reopened).toMatchObject({ state: 'open', reopenCount: 1 })
+    expect(reopened.resolution).toBeUndefined()
+    expect(reopened.history.at(-1)).toMatchObject({ action: 'reopened' })
+    // The expiry remains inspectable in the same audit trail.
+    expect(reopened.history.some(entry => entry.action === 'resolved')).toBe(true)
+  })
+
+  it('is idempotent: a second sweep closes nothing and writes nothing', async () => {
+    const local = localClock()
+    const { store, domain } = await makeStore({ now: local.now })
+    await store.upsertDerived([candidate({ artifactId: 'prose:t36:abcdef123456' })])
+    const record = store.all()[0]!
+    local.tick(DEFAULT_CANDIDATE_DECAY_DAYS * DAY)
+    await store.sweep()
+    const version = store.get(record.id)!.version
+    const writes = domain.writes()
+
+    const second = await store.sweep()
+    expect(second.candidateDecay).toMatchObject({ eligible: 0, closed: 0, deferred: false })
+    expect(store.get(record.id)!.version).toBe(version)
+    expect(domain.writes()).toBe(writes)
+    expect(store.candidateExpiryReport()).toEqual({
+      closed: 1,
+      lastClosedAt: local.at(),
+      reasons: [{ code: CANDIDATE_EXPIRED_UNREVIEWED_CODE, count: 1 }],
+    })
+  })
+
+  it('bounds writes per pass and continues with the deferred tail next sweep', async () => {
+    const local = localClock()
+    const { store } = await makeStore({ now: local.now, maxCandidateDecayPerPass: 2 })
+    for (let index = 0; index < 3; index += 1) {
+      await store.upsertDerived([candidate({ artifactId: `prose:t4${index}:abcdef123456` })])
+    }
+    local.tick(DEFAULT_CANDIDATE_DECAY_DAYS * DAY)
+
+    const first = await store.sweep()
+    expect(first.candidateDecay).toMatchObject({ eligible: 3, closed: 2, deferred: true })
+    const second = await store.sweep()
+    expect(second.candidateDecay).toMatchObject({ eligible: 1, closed: 1, deferred: false })
+    expect(store.candidateExpiryReport()).toMatchObject({ closed: 3 })
+  })
+
+  it('honours candidateDecayDays: 0 as the kill switch', async () => {
+    const local = localClock()
+    const { store } = await makeStore({ now: local.now, candidateDecayDays: 0 })
+    await store.upsertDerived([candidate({ artifactId: 'prose:t37:abcdef123456' })])
+    const record = store.all()[0]!
+    local.tick(60 * DAY)
+
+    const sweep = await store.sweep()
+    expect(sweep.candidateDecay).toMatchObject({ eligible: 0, closed: 0, deferred: false })
+    expect(store.get(record.id)).toMatchObject({ state: 'open', tier: 'candidate' })
+    expect(store.candidateExpiryReport()).toBeUndefined()
+  })
+
+  it('decays the unfinished-plan aggregate with the rest of the candidate tier', async () => {
+    const local = localClock()
+    const { store } = await makeStore({ now: local.now })
+    await store.upsertDerived([{
+      artifactId: 'todo:plan:session-1:1',
+      kind: 'decision',
+      tier: 'candidate',
+      severity: 2,
+      title: 'Plan left unfinished (2 items)',
+      body: 'Two steps remain.',
+      sessionId: 'session-1',
+      detectorCode: 'todo/write:unfinished-plan',
+      detectedBy: ['projection'],
+      blocking: false,
+    }])
+    local.tick(DEFAULT_CANDIDATE_DECAY_DAYS * DAY)
+    await store.sweep()
+    expect(store.all()[0]).toMatchObject({
+      state: 'resolved',
+      resolution: { payload: { type: 'detector', code: CANDIDATE_EXPIRED_UNREVIEWED_CODE } },
+    })
+  })
+
+  it('never closes resolved, archived or tombstoned candidates on an activation sweep', async () => {
+    const base = {
+      firstSeenAt: FIXTURE_T0,
+      lastSeenAt: FIXTURE_T0,
+      updatedAt: FIXTURE_T0,
+      tier: 'candidate' as const,
+      blocking: false,
+    }
+    const resolution = {
+      kind: 'dismissed' as const,
+      at: FIXTURE_T0,
+      actor: 'user' as const,
+      payload: { type: 'dismiss' as const, reason: 'settled earlier' },
+    }
+    const archived = makeItem({
+      ...base, id: 'candidate-archived', state: 'archived',
+      title: 'Archived candidate?', dedupeKey: 'derived|decision|s-archived|prose:t1:aaaaaaaaaaaa',
+    })
+    const resolved = makeItem({
+      ...base, id: 'candidate-resolved', state: 'resolved',
+      title: 'Resolved candidate?', dedupeKey: 'derived|decision|s-resolved|prose:t1:bbbbbbbbbbbb',
+      resolution, resolvedAt: FIXTURE_T0,
+    })
+    const tombstone = makeItem({
+      ...base, id: 'candidate-tombstone', state: 'resolved',
+      title: '[deleted]', dedupeKey: 'derived|decision|s-deleted|prose:t1:cccccccccccc',
+      resolution, resolvedAt: FIXTURE_T0, deletedAt: FIXTURE_T0,
+    })
+    const open = makeItem({
+      ...base, id: 'candidate-open', state: 'open',
+      title: 'Old open candidate?', dedupeKey: 'derived|decision|s-open|prose:t1:dddddddddddd',
+    })
+    const domain = createFakeDomain({ records: { items: [archived, resolved, tombstone, open] } })
+    const openedAt = FIXTURE_T0 + DEFAULT_CANDIDATE_DECAY_DAYS * DAY
+
+    const store = await OpenItemsStore.open(fakeContext(domain), { now: () => openedAt })
+    expect(store.get(open.id)?.state).toBe('resolved')
+    expect(store.get(archived.id)).toMatchObject({ state: 'archived', version: archived.version })
+    expect(store.get(resolved.id)).toMatchObject({ state: 'resolved', version: resolved.version })
+    expect(store.get(tombstone.id)).toMatchObject({ state: 'resolved', deletedAt: FIXTURE_T0, version: tombstone.version })
+    // Exactly the one live open candidate was auto-closed.
+    expect(store.candidateExpiryReport()).toMatchObject({ closed: 1 })
+  })
+
+  it('runs at activation: a store opened over an old candidate closes it in the boot sweep', async () => {
+    const old = makeItem({
+      id: '018f0a3e-7b1c-7c2d-8a9b-0c1d2e3f4a5b',
+      tier: 'candidate',
+      blocking: false,
+      title: 'Old candidate from a previous process?',
+      dedupeKey: 'derived|decision|session-1|prose:t1:abcdef123456',
+      detectedBy: ['regex-gate'],
+      history: [{ at: FIXTURE_T0, action: 'raised', detail: 'prose-gate:decision-request' }],
+    })
+    const domain = createFakeDomain({ records: { items: [old] } })
+    const openedAt = FIXTURE_T0 + DEFAULT_CANDIDATE_DECAY_DAYS * DAY
+
+    const store = await OpenItemsStore.open(fakeContext(domain), { now: () => openedAt })
+    expect(store.get(old.id)).toMatchObject({
+      state: 'resolved',
+      resolution: { kind: 'detected-closed', payload: { type: 'detector', code: CANDIDATE_EXPIRED_UNREVIEWED_CODE } },
+    })
+    expect(store.candidateExpiryReport()).toEqual({
+      closed: 1,
+      lastClosedAt: openedAt,
+      reasons: [{ code: CANDIDATE_EXPIRED_UNREVIEWED_CODE, count: 1 }],
+    })
+  })
+
+  it('reports decay together with the capture supersede/cap closures', async () => {
+    const local = localClock()
+    const { store } = await makeStore({ now: local.now })
+    await store.upsertDerived([candidate({ artifactId: 'prose:t50:aaaaaaaaaaaa', title: 'Will decay?' })])
+    await store.upsertDerived([candidate({ artifactId: 'prose:t51:bbbbbbbbbbbb', title: 'Will be superseded?' })])
+    await store.upsertDerived([candidate({ artifactId: 'prose:t52:cccccccccccc', title: 'Will be capped?' })])
+    local.tick(DEFAULT_CANDIDATE_DECAY_DAYS * DAY)
+    const at = local.at()
+    /** One capture closure draft for an artifact. */
+    const closes = (artifactId: string, code: string): DerivedItemDraft => ({
+      ...candidate({ artifactId }),
+      closes: { artifactId, kind: 'detected-closed', code, at },
+    })
+    await store.upsertDerived([
+      closes('prose:t51:bbbbbbbbbbbb', 'user/message:superseded'),
+      closes('prose:t52:cccccccccccc', 'prose-gate:superseded-by-cap'),
+    ])
+
+    const sweep = await store.sweep()
+    expect(sweep.candidateDecay.closed).toBe(1)
+    const report = store.candidateExpiryReport()!
+    expect(report.closed).toBe(3)
+    expect(report.reasons).toEqual([
+      { code: CANDIDATE_EXPIRED_UNREVIEWED_CODE, count: 1 },
+      { code: 'prose-gate:superseded-by-cap', count: 1 },
+      { code: 'user/message:superseded', count: 1 },
+    ])
+    expect(report.reasons.length).toBeLessThanOrEqual(LIMITS.expiryReportMaxReasons)
   })
 })
 

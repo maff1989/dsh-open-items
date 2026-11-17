@@ -4,14 +4,14 @@
 and egress semantics) · **Date:** 2026-11-15
 
 > Intent spec. It states what the capability is for and what it must do; it does not describe
-> files, functions or snippets. The design packet and the code own mechanics.
+> files, functions or snippets. The code and the operator documents own the mechanics.
 
 ## Definitions
 
 Canonical meanings are in [UBIQUITOUS_LANGUAGE.md](../../../UBIQUITOUS_LANGUAGE.md). Every term
 this spec relies on:
 
-- **Settings section** — Settings → Open Items: the one place the user changes this plugin's
+- **Settings section** — Settings → Open items capture: the one place the user changes this plugin's
   preferences. It is a section inside the harness's Settings area, not a left-navigation page, and it
   is not a control panel for deployment configuration.
 - **Preference** — one named boolean in the settings record that changes behaviour for the whole
@@ -38,12 +38,13 @@ this spec relies on:
   truth; the section has no optimistic state.
 - **Immediate effect** — an accepted write applies on the next model step or the next candidate,
   without a restart. The controls show Host truth as soon as the write settles.
-- **Saving** — the interval after a change until its write settles. All switches are disabled for
-  its duration, and a labelled busy status is shown.
+- **Saving** — the interval after a change until its write settles. The changing row is disabled for
+  its duration, a labelled busy status is shown, and the controller ignores a second activation
+  while one write is in flight.
 - **Model nudge preference** — attaches the opt-in nudge (an instruction section) to model steps.
   Default off.
 - **Prose candidates preference** — lets the local, in-process end-of-turn check surface inferred
-  decisions in the Candidates section. Default on. It changes what the system infers from the
+  decisions in the Review section. Default on. It changes what the system infers from the
   committed session log; it is not a consent field.
 - **Model-assisted extraction preference** — permits the deployment-configured extraction path.
   Default off. It permits; it does not enable on its own. Its meaning, its content bounds and what
@@ -70,8 +71,9 @@ this spec relies on:
 - **A failure is explained, not absorbed.** A failed write shows a failure line, leaves the last
   accepted values in place, and claims no success; a failed first load shows a load failure with a
   Retry control.
-- **A write in flight disables every switch** and shows a labelled busy status (not a colour cue),
-  so a second click cannot queue a second change against a stale version.
+- **A write in flight disables the changing row** and shows a labelled busy status (not a colour
+  cue), so a second click cannot queue a second change against a stale version; an activation on
+  another row while one write is in flight is ignored by the controller, not queued.
 - **No read before mount, and no read after a reconnect if the page was never opened.** A reconnect
   re-reads only a section that has already loaded; an untouched Settings area stays request-free.
 - **The section is three rows, and only three.** Adding a preference is a settings-record change
@@ -106,7 +108,7 @@ control at all.
 
 ## Solution
 
-Settings → Open Items is a short section inside the harness's Settings area with one intro line and
+Settings → Open items capture is a short section inside the harness's Settings area with one intro line and
 three preference rows. Each row states the preference, what it changes, and a real switch showing
 Host truth. There is no Save button: flipping a switch sends one compare-and-set write, disables the
 section while it is in flight, and then shows the value the Host accepted. A lost race adopts the
@@ -142,7 +144,7 @@ action; several assertions about that action are fine, a second action is a seco
 ```
 Given an install that has never written a settings record, so the defaults are served by value:
       model nudge off, prose candidates on, model-assisted extraction off
-When  the user opens Settings → Open Items
+When  the user opens Settings → Open items capture
 Then  the section shows one intro line and exactly three preference rows
       the model-nudge switch is off, the prose-candidates switch is on, and the extraction switch is off
       each row states its current value, its default, and what the preference changes, and the
@@ -170,11 +172,11 @@ Then  exactly one write leaves for that change and the switch shows the Host's r
 ```
 
 ```
-Given the prose-candidates switch is on and the Candidates section holds two unconfirmed candidates
+Given the prose-candidates switch is on and the Review section holds two unconfirmed candidates
 When  the user turns the prose-candidates switch off
 Then  exactly one write leaves and the switch shows off
       no new prose candidates are inferred from subsequent turns, while the two existing candidates
-      remain confirmable and refusable in the Candidates section
+      remain confirmable and refusable in the Review section
 ```
 
 ```
@@ -205,7 +207,7 @@ Then  the section shows a failure line and the switches still show the last acce
 
 ```
 Given the user has never opened Settings and the plugin's settings record has never been read
-When  the user opens Settings → Open Items and the first read fails
+When  the user opens Settings → Open items capture and the first read fails
 Then  the section shows a load failure with a Retry control and no switches with invented values
       it does not present the defaults as Host truth
 ```
@@ -215,9 +217,9 @@ Then  the section shows a load failure with a Retry control and no switches with
 ```
 Given the section is showing Host truth and no write is in flight
 When  the user turns a switch and the write is still in flight
-Then  every switch in the section is disabled and a labelled busy status says it is saving
+Then  the changing switch is disabled and a labelled busy status says it is saving
       a second activation of any switch sends no additional write
-      when the write settles the controls re-enable and show Host truth
+      when the write settles the control re-enables and shows Host truth
 ```
 
 ### Story 5 — no hidden traffic
@@ -230,7 +232,7 @@ Then  no settings request is made by this plugin and no settings record is read 
 
 ```
 Given the plugin has been running and Settings has never been opened
-When  the user opens Settings → Open Items
+When  the user opens Settings → Open items capture
 Then  exactly one settings read is made for that mount, and it is the first request of the section
       no write is made
 ```
@@ -254,13 +256,13 @@ Then  the switch reports its accessible name from the row title and its on/off s
 
 ## Design Decisions
 
-- **The section is three switches and an explanation, nothing else.** Preferences are booleans that
-  apply install-wide; there is no per-workspace, per-session or per-item variant to render, and no
-  Save step to stage. The shape follows from the record, not from a settings-page habit.
+- **The section is three questions and an explanation, nothing else.** Preferences are booleans
+  that apply install-wide; there is no per-workspace, per-session or per-item variant to render,
+  and no Save step to stage. The shape follows from the record, not from a settings-page habit.
 - **One interaction is one compare-and-set write.** The switch activation *is* the commit. That is
   why there is no Save button: a draft state would have to be reverted on refusal and would teach
-  the user that a control can be "pending". Disabling the section while the write is in flight makes
-  the second click impossible rather than merely ignored.
+  the user that a control can be "pending". Disabling the changing row while the write is in flight
+  makes the second click impossible rather than merely ignored.
 - **Host truth is the only rendered state.** A toggle shows the Host's accepted value, so the
   section can never display a permission the system is not honouring. On a conflict the live record
   wins and the explanation stays; on a failure the last accepted values stay and the failure is
@@ -281,6 +283,30 @@ Then  the switch reports its accessible name from the row title and its on/off s
   an announced state is the control; an unlabeled toggle or a colour-only saving cue is not a
   settings section.
 
+### Phase 7 consent-page decisions (2026-11-16)
+
+- **Three user questions, not three switches.** Each row is a question with a one-sentence
+  what-it-does, its **default** and its **current value in words** (On/Off), and — where data can
+  leave the machine — a first-class **"What leaves this machine"** statement. The extraction row
+  states the egress contract exactly: *off — nothing; on — only the last assistant message of the
+  turn that raised a suggestion, never prompts, files or the session name.*
+- **Deployment truth is shown, consent is still the user's.** The read carries whether this
+  deployment actually configures an extraction model. When it does not, an unset preference shows
+  "Not configured by this deployment" with a disabled switch; a preference that is already **on**
+  stays operable so consent can be withdrawn, and the copy still says the deployment is not
+  configured. An older Host that cannot report the fact renders the neutral row and makes no
+  configured/not-configured claim.
+- **Immediate writes stay, feedback names its row.** No Save button; the switch shows Host truth. A
+  failed save or a lost compare-and-set names the row in words, a failed refresh keeps the last
+  values it read and offers Retry, and the page re-reads every time it mounts (never at boot).
+  Because the controller allows one write in flight, only the changing row is disabled; an attempt
+  on another row while one is saving is ignored by the guard rather than queued.
+- **Discoverability is honest about the seam.** The Settings nav entry is named **"Open items
+  capture"** (it no longer collides with the page), and the Review empty state carries a plain
+  pointer to where capture preferences live. The host owns the Settings shell and its open shortcut,
+  so a plugin cannot navigate to the section programmatically: the pointer is copy, never a dead
+  button, and the missing doorway is recorded as a known limit rather than faked.
+
 ### Deferred Decisions
 
 - **A fourth preference, or a preference group** — the settings record holds exactly three booleans;
@@ -295,9 +321,10 @@ Then  the switch reports its accessible name from the row title and its on/off s
 - **A reset-to-defaults action** — the defaults are served without a row, so "reset" would be a
   sequence of writes rather than a state. *Seam:* the same compare-and-set write path; the decision
   is whether the affordance is worth it.
-- **A configured-but-off extraction deployment being marked "available"** — whether the row should
-  distinguish "configured by the deployment" from "unconfigured" is an open consent-contract
-  question. *Seam:* the row's description is Host-independent copy supplied by the consent contract.
+- **A configured-but-off extraction deployment being marked "available"** — resolved 2026-11-16:
+  the settings read carries an additive `extractionAvailable` fact, so the row says "Not configured
+  by this deployment" without claiming availability. An older Host that cannot report the fact
+  renders the neutral row.
 
 ## Testing Strategy
 
@@ -331,15 +358,15 @@ Then  the switch reports its accessible name from the row title and its on/off s
   Contract & Consent.
 - The settings record's storage, versioning and persistence rules — owned by Durability & Integrity.
 - The deployment's own configuration (provider route, model id, caps): the section never edits it.
-- The Candidates section, the nudge's effect on a model step, and the delivery surfaces.
+- The Review section, the nudge's effect on a model step, and the delivery surfaces.
 - The harness's Settings shell (navigation, layout, language, focus behaviour): composed, not owned.
 
 ## Open Questions
 
 - **Should the section distinguish "the deployment configures an extraction model" from "the
-  deployment does not"?** The consent contract leaves the wording open; the interaction question is
-  whether the extraction switch should render a different description (or be disabled) when the
-  deployment has no provider configured. Answerable by the consent owner with the product owner.
+  deployment does not"?** Resolved 2026-11-16: `extractionAvailable` is shown, an unset preference
+  renders disabled with "Not configured by this deployment", and an already-on preference stays
+  operable so consent can be withdrawn.
 - **Should a user's change be visually acknowledged beyond the switch state?** A transient
   confirmation line would reassure, but the switch showing Host truth is already the honest signal;
   the product owner decides whether an extra acknowledgement adds clarity or noise.

@@ -50,7 +50,7 @@ export interface PanelState {
   readonly resolved: readonly OpenItemRecord[]
   /** Register total for this session. */
   readonly resolvedTotal: number
-  /** Open items across every session (the footer's cross-session count). */
+  /** Needs-you items across every session (the header/footer global probe). */
   readonly globalOpen: number
   readonly error: string | undefined
   /** True when the last failure was a carrier fault rather than a Host refusal. */

@@ -47,6 +47,7 @@ import {
 import type {
   DeliveryRecord,
   InboxQuery,
+  InboxSort,
   ListStatusFilter,
   OpenItemKind,
   OpenItemRecord,
@@ -57,6 +58,10 @@ import type {
 import {
   LIMITS,
   OPEN_ITEMS_ROUTE_PATH,
+  type BatchAction,
+  type BatchOperation,
+  type BatchOutcome,
+  type BatchValue,
   type CaptureStatus,
   type DeleteValue,
   type DeliveryValue,
@@ -75,6 +80,7 @@ import {
   type SettingsPatch,
   type SettingsValue,
   type SettingsWriteValue,
+  type SnoozeMode,
   type SnoozeValue,
   type SuppressValue,
 } from '../shared/protocol'
@@ -101,10 +107,20 @@ export const OPEN_ITEMS_ENDPOINTS: readonly OpenItemsEndpoint[] = [
   'delete',
   'promote',
   'suppress',
+  'batch',
 ]
 
 /** Status filters `list`/`register` accept (`InboxQuery.status`). */
 const STATUS_FILTERS: readonly ListStatusFilter[] = ['open', 'awaiting', 'resolved', 'archived', 'all']
+
+/** Orders `list`/`register` accept (`InboxQuery.sort`, W1). */
+const INBOX_SORTS: readonly InboxSort[] = ['urgency', 'oldest', 'newest']
+
+/** Snooze modes `snooze`/`batch` accept (W2). */
+const SNOOZE_MODES: readonly SnoozeMode[] = ['set', 'wake']
+
+/** Actions one `batch` operation may carry (W3). */
+const BATCH_ACTIONS: readonly BatchAction[] = ['dismiss', 'snooze']
 
 /** Tier filters `InboxQuery.tiers` accepts. */
 const TIERS: readonly OpenItemTier[] = ['structural', 'candidate']
@@ -142,6 +158,14 @@ export interface OpenItemsRouteDeps {
   readonly timedMode?: boolean
   /** Capture/backfill status for `hello`, resolved per request. */
   readonly capture?: () => CaptureStatus | undefined
+  /**
+   * Deployment capability truth for the settings extraction row: true when
+   * both the extraction provider route and model id are configured. Absent
+   * means this Host does not report it; the client makes no claim either way.
+   * Consent and configuration are separate keys, so this is disclosure only —
+   * it never gates a write.
+   */
+  readonly extractionAvailable?: boolean
   /** Injected clock (tests pin it; snooze validation reads it). */
   readonly now?: () => number
   /** Correlation-id source for one `reply`; tests inject a counter. */
@@ -221,6 +245,8 @@ async function dispatch(
       return promote(deps, payload)
     case 'suppress':
       return suppress(deps, payload)
+    case 'batch':
+      return await batch(deps, payload)
     default:
       throw new BadRequest('unknown endpoint')
   }
@@ -244,6 +270,7 @@ function hello(deps: OpenItemsRouteDeps): HelloValue {
   // a client that trusts `hello` never offers a control that cannot work.
   const capabilities = engine?.capabilities?.()
   const capture = deps.capture?.()
+  const candidateExpiry = deps.service.candidateExpiry()
   return {
     protocol: deps.service.protocolVersion,
     domainVersion: deps.service.domainVersion,
@@ -259,6 +286,23 @@ function hello(deps: OpenItemsRouteDeps): HelloValue {
       canDeliver: delivery,
       canRegister: true,
       hasContextLine: deps.hasContextLine === true,
+      /*
+       * W1–W5 flags, honest per mounted service: the read projections behind
+       * this route implement `text`/`sort`, the store implements wake and the
+       * batch route delegates every operation to the same single-write paths,
+       * and the store accumulates the expiry report. A capability the Host
+       * cannot carry out is never advertised (DESIGN §6.2).
+       *
+       * PROTOCOL_VERSION is deliberately NOT bumped for any of this: every new
+       * field is optional with an existing default, and durability ADR 001's
+       * bump rule exempts exactly that additive case. A v1 peer still reads the
+       * same envelope; these flags are what a client checks instead.
+       */
+      canSearch: true,
+      canSort: true,
+      canSnoozeWake: true,
+      canBatch: true,
+      hasExpiryReport: true,
     },
     counts: {
       needsYou: counts.needsYou,
@@ -268,6 +312,9 @@ function hello(deps: OpenItemsRouteDeps): HelloValue {
     earlierRecordsPruned: counts.earlierRecordsPruned,
     ...(deps.timedMode === undefined ? {} : { timedMode: deps.timedMode }),
     ...(capture === undefined ? {} : { capture }),
+    // Absent when nothing was auto-closed: a client then makes no expiry claim
+    // rather than rendering a zero it cannot prove.
+    ...(candidateExpiry === undefined ? {} : { candidateExpiry }),
   }
 }
 
@@ -341,15 +388,26 @@ async function dismiss(deps: OpenItemsRouteDeps, payload: unknown): Promise<Dism
 }
 
 /**
- * `snooze`: hide one item until a future instant.
+ * `snooze`: defer one item until a future instant, change an existing deferral,
+ * or wake it now (W2).
+ *
+ * `mode` absent is `'set'` and keeps the pre-wake meaning exactly. `set`
+ * requires a future `until`; `wake` ignores `until` entirely (a client that
+ * sends both still gets the explicit wake it asked for). Both are CAS writes on
+ * the row's version, so a stale token is a `conflict` exactly like dismiss.
+ * Waking an already-open item is idempotent.
  * @param deps - route dependencies.
  * @param payload - `SnoozeRequest`.
- * @returns the written record.
+ * @returns the written (or already-awake) record.
  */
 async function snooze(deps: OpenItemsRouteDeps, payload: unknown): Promise<SnoozeValue> {
   const record = requiredRecord(payload, 'payload')
   const itemId = requiredString(record['itemId'], 'payload.itemId', 128)
   const expectedVersion = requiredInteger(record['expectedVersion'], 'payload.expectedVersion')
+  const mode = record['mode'] === undefined
+    ? 'set'
+    : oneOf(record['mode'], SNOOZE_MODES, 'payload.mode')
+  if (mode === 'wake') return { item: await deps.service.wake(itemId, expectedVersion) }
   const until = requiredInteger(record['until'], 'payload.until')
   const now = (deps.now ?? Date.now)()
   if (until <= now) throw new BadRequest('payload.until must be in the future')
@@ -407,6 +465,10 @@ async function deleteForeverRoute(deps: OpenItemsRouteDeps, payload: unknown): P
  * an error: the client re-renders from Host truth instead of retrying blindly.
  * Settings changes are applied to the Host immediately (the service notifies the
  * wiring that registers the model nudge).
+ *
+ * Only the read carries {@link SettingsValue.extractionAvailable}: it is
+ * deployment configuration, not part of the durable record, and a write result
+ * is the record alone.
  * @param deps - route dependencies.
  * @param payload - `SettingsRequest`.
  * @returns the live record (read) or the write outcome.
@@ -414,7 +476,15 @@ async function deleteForeverRoute(deps: OpenItemsRouteDeps, payload: unknown): P
 async function settings(deps: OpenItemsRouteDeps, payload: unknown): Promise<SettingsValue | SettingsWriteValue> {
   const record = requiredRecord(payload, 'payload')
   const op = record['op']
-  if (op === 'read') return { settings: deps.service.settings() }
+  if (op === 'read') {
+    const extractionAvailable = deps.extractionAvailable
+    return {
+      settings: deps.service.settings(),
+      // Absent stays absent: an old Host cannot report deployment config and
+      // the client must not read "not false" as "configured".
+      ...(extractionAvailable === undefined ? {} : { extractionAvailable }),
+    }
+  }
   if (op !== 'write') throw new BadRequest("payload.op must be 'read' or 'write'")
   const expectedVersion = requiredInteger(record['expectedVersion'], 'payload.expectedVersion')
   if (expectedVersion < 0) throw new BadRequest('payload.expectedVersion must not be negative')
@@ -530,6 +600,76 @@ async function suppress(deps: OpenItemsRouteDeps, payload: unknown): Promise<Sup
   return { item: await deps.service.suppress(itemId, expectedVersion, reason) }
 }
 
+/**
+ * `batch`: several dismiss/snooze writes in one round trip (W3).
+ *
+ * The request is validated as a whole (bounded, unique item ids, a valid instant
+ * for every `set`) so a malformed or over-cap request is one top-level
+ * `bad-request`; after that every operation is applied through the same service
+ * methods as its single-item endpoint, in listed order, and its own CAS outcome
+ * is recorded positionally. One stale or failing operation never rolls back,
+ * blocks or masks another — and the response never carries an aggregate success
+ * claim. `written` is the only status that returns the item.
+ * @param deps - route dependencies.
+ * @param payload - `BatchRequest`.
+ * @returns one outcome per operation, in request order.
+ */
+async function batch(deps: OpenItemsRouteDeps, payload: unknown): Promise<BatchValue> {
+  const operations = parseBatchRequest(payload, (deps.now ?? Date.now)())
+  const outcomes: BatchOutcome[] = []
+  for (const operation of operations) {
+    try {
+      const item = await applyBatchOperation(deps, operation)
+      outcomes.push({ action: operation.action, itemId: operation.itemId, status: 'written', item })
+    } catch (error) {
+      // Per-item failures are values. A stale CAS / illegal transition is the
+      // contract's `conflict` outcome; everything else keeps the stable code the
+      // single endpoint would have returned.
+      const failure = describeFailure(deps, error)
+      outcomes.push(failure.code === 'conflict'
+        ? {
+            action: operation.action,
+            itemId: operation.itemId,
+            status: 'conflict',
+            code: 'conflict',
+            message: failure.message,
+          }
+        : {
+            action: operation.action,
+            itemId: operation.itemId,
+            status: 'failed',
+            code: failure.code,
+            message: failure.message,
+          })
+    }
+  }
+  return { outcomes }
+}
+
+/**
+ * Apply one validated batch operation through the single-write service path.
+ * @param deps - route dependencies.
+ * @param operation - validated operation.
+ * @returns the record after the write.
+ */
+async function applyBatchOperation(
+  deps: OpenItemsRouteDeps,
+  operation: BatchOperation,
+): Promise<OpenItemRecord> {
+  if (operation.action === 'dismiss') {
+    return await deps.service.dismiss(operation.itemId, operation.expectedVersion, operation.reason)
+  }
+  if (operation.mode === 'wake') {
+    return await deps.service.wake(operation.itemId, operation.expectedVersion)
+  }
+  // The parser always fills `until` for an effective `set`; a missing one here
+  // would be a route bug, not a caller error.
+  if (operation.until === undefined) {
+    throw new BadRequest('payload.operations[].until is required for a snooze set')
+  }
+  return await deps.service.snooze(operation.itemId, operation.expectedVersion, operation.until)
+}
+
 /* ------------------------------------------------------------------ *
  * Envelope and payload validation
  * ------------------------------------------------------------------ */
@@ -583,6 +723,8 @@ function parseInboxQuery(value: unknown): InboxQuery {
     since?: number
     until?: number
     search?: string
+    text?: string
+    sort?: InboxSort
     limit?: number
     cursor?: string
   } = {}
@@ -608,6 +750,8 @@ function parseInboxQuery(value: unknown): InboxQuery {
   if (record['since'] !== undefined) query.since = requiredInteger(record['since'], 'query.since')
   if (record['until'] !== undefined) query.until = requiredInteger(record['until'], 'query.until')
   if (record['search'] !== undefined) query.search = requiredString(record['search'], 'query.search', MAX_WIRE_STRING)
+  if (record['text'] !== undefined) query.text = boundedString(record['text'], 'query.text', MAX_WIRE_STRING)
+  if (record['sort'] !== undefined) query.sort = oneOf(record['sort'], INBOX_SORTS, 'query.sort')
   if (record['limit'] !== undefined) {
     const limit = requiredInteger(record['limit'], 'query.limit')
     if (limit < 1) throw new BadRequest('query.limit must be positive')
@@ -624,6 +768,63 @@ function parseInboxQuery(value: unknown): InboxQuery {
     }
   }
   return query
+}
+
+/**
+ * Validate one `batch` request as a whole (W3).
+ *
+ * Bounded at {@link LIMITS.batchMaxItems}, unique item ids, known action and
+ * mode, integral CAS tokens, and a future instant for every effective `set`.
+ * Any violation is a top-level `bad-request` — a per-item `failed` means the
+ * operation was addressable but its write could not be applied.
+ * @param value - candidate payload (`{ operations }`).
+ * @param now - route clock (snooze instant validation).
+ * @returns the validated operations, in request order.
+ */
+function parseBatchRequest(value: unknown, now: number): readonly BatchOperation[] {
+  const record = requiredRecord(value, 'payload')
+  const entries = arrayOf(record['operations'], 'payload.operations')
+  if (entries.length > LIMITS.batchMaxItems) {
+    throw new BadRequest(`payload.operations must have at most ${LIMITS.batchMaxItems} entries`)
+  }
+  const seenItemIds = new Set<string>()
+  return entries.map((entry, index) =>
+    parseBatchOperation(entry, `payload.operations[${index}]`, seenItemIds, now))
+}
+
+/**
+ * Validate one operation of a {@link parseBatchRequest}.
+ * @param value - candidate operation.
+ * @param path - diagnostic path.
+ * @param seenItemIds - ids already used in this request (one operation per item).
+ * @param now - route clock.
+ * @returns the validated operation.
+ */
+function parseBatchOperation(
+  value: unknown,
+  path: string,
+  seenItemIds: Set<string>,
+  now: number,
+): BatchOperation {
+  const record = requiredRecord(value, path)
+  const action = oneOf(record['action'], BATCH_ACTIONS, `${path}.action`)
+  const itemId = requiredString(record['itemId'], `${path}.itemId`, 128)
+  if (seenItemIds.has(itemId)) throw new BadRequest(`${path}.itemId appears more than once`)
+  seenItemIds.add(itemId)
+  const expectedVersion = requiredInteger(record['expectedVersion'], `${path}.expectedVersion`)
+  if (action === 'dismiss') {
+    const reason = optionalString(record['reason'], `${path}.reason`, MAX_HISTORY_DETAIL_CHARS)
+    return { action, itemId, expectedVersion, ...(reason === undefined ? {} : { reason }) }
+  }
+  const mode = record['mode'] === undefined ? 'set' : oneOf(record['mode'], SNOOZE_MODES, `${path}.mode`)
+  if (mode === 'wake') {
+    // `until` is ignored for a wake, exactly like the single endpoint: a client
+    // that sends both still gets the explicit wake it asked for.
+    return { action, itemId, expectedVersion, mode }
+  }
+  const until = requiredInteger(record['until'], `${path}.until`)
+  if (until <= now) throw new BadRequest(`${path}.until must be in the future`)
+  return { action, itemId, expectedVersion, mode, until }
 }
 
 /**
@@ -703,29 +904,54 @@ function engineOf(deps: OpenItemsRouteDeps): ReplyEngine | undefined {
  * Error mapping and replies
  * ------------------------------------------------------------------ */
 
+/** The wire code and user-safe message one thrown failure maps to. */
+interface FailureDescription {
+  readonly code: OpenItemsErrorCode
+  readonly message: string
+}
+
 /**
- * Map one thrown failure to the wire's stable code.
+ * Map one thrown failure to the wire's stable code and message.
  *
  * Messages are the ones this plugin authored; an unexpected error is reported as
  * `unknown` with a generic sentence and logged, so no stack, path or record id
- * ever reaches the browser.
+ * ever reaches the browser. `batch` uses the same mapping per item, which is why
+ * this returns a description instead of an envelope.
+ * @param deps - route dependencies (logger).
+ * @param error - the caught value.
+ * @returns the stable wire failure.
+ */
+function describeFailure(deps: OpenItemsRouteDeps, error: unknown): FailureDescription {
+  if (error instanceof BadRequest) return { code: 'bad-request', message: error.message }
+  if (error instanceof NotConfigured) return { code: 'not-configured', message: error.message }
+  if (error instanceof NotFoundError) return { code: 'not-found', message: 'no open item with that id' }
+  if (error instanceof ConflictError) {
+    return { code: 'conflict', message: 'the item changed since you loaded it; refresh' }
+  }
+  if (error instanceof InvalidTransitionError) {
+    return { code: 'conflict', message: `that action is not allowed while the item is ${error.from}` }
+  }
+  if (error instanceof LimitError) {
+    return { code: 'limit-reached', message: 'the inbox live-item cap is reached' }
+  }
+  if (error instanceof InvalidArgumentError) return { code: 'bad-request', message: error.message }
+  if (error instanceof ReplyEngineError) return { code: error.code, message: error.message }
+  deps.log?.warn(`open-items route: ${error instanceof Error ? error.stack ?? error.message : String(error)}`)
+  return { code: 'unknown', message: 'the request failed' }
+}
+
+/**
+ * Map one thrown failure to the failure envelope.
  * @param deps - route dependencies (logger).
  * @param error - the caught value.
  * @returns the failure envelope.
  */
 function failureOf(deps: OpenItemsRouteDeps, error: unknown): RouteReply<never> {
-  if (error instanceof BadRequest) return failure('bad-request', error.message)
-  if (error instanceof NotConfigured) return failure('not-configured', error.message)
-  if (error instanceof NotFoundError) return failure('not-found', 'no open item with that id')
-  if (error instanceof ConflictError) return failure('conflict', 'the item changed since you loaded it; refresh')
-  if (error instanceof InvalidTransitionError) {
-    return failure('conflict', `that action is not allowed while the item is ${error.from}`)
+  const failure = describeFailure(deps, error)
+  return {
+    ok: false,
+    error: { code: failure.code, message: failure.message.slice(0, 300) },
   }
-  if (error instanceof LimitError) return failure('limit-reached', 'the inbox live-item cap is reached')
-  if (error instanceof InvalidArgumentError) return failure('bad-request', error.message)
-  if (error instanceof ReplyEngineError) return failure(error.code, error.message)
-  deps.log?.warn(`open-items route: ${error instanceof Error ? error.stack ?? error.message : String(error)}`)
-  return failure('unknown', 'the request failed')
 }
 
 /**
@@ -830,6 +1056,23 @@ function requiredString(value: unknown, path: string, maxChars: number): string 
 function optionalString(value: unknown, path: string, maxChars: number): string | undefined {
   if (value === undefined) return undefined
   return requiredString(value, path, maxChars)
+}
+
+/**
+ * Read an optional string within a length cap, allowing the empty string.
+ *
+ * Used for `InboxQuery.text`, where empty is the documented "no narrowing"
+ * value; every field that must not be blank uses {@link requiredString}.
+ * @param value - candidate.
+ * @param path - diagnostic path.
+ * @param maxChars - cap.
+ * @returns the string, or undefined when absent.
+ */
+function boundedString(value: unknown, path: string, maxChars: number): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string') throw new BadRequest(`${path} must be a string`)
+  if (value.length > maxChars) throw new BadRequest(`${path} is longer than ${maxChars} characters`)
+  return value
 }
 
 /**

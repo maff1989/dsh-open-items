@@ -145,8 +145,8 @@ describe('toHtml', () => {
     const html = page()
     const sections = [...html.matchAll(/<section data-day="([^"]+)">/gu)].map(match => match[1])
     expect(sections).toEqual(['2026-11-13', '2026-11-12'])
-    expect(html).toContain(`<h2>${formatDayHeading('2026-11-13')} <span class="oi-meta">· 3 decisions</span></h2>`)
-    expect(html).toContain(`<h2>${formatDayHeading('2026-11-12')} <span class="oi-meta">· 3 decisions</span></h2>`)
+    expect(html).toContain(`<h2>${formatDayHeading('2026-11-13')} <span class="oi-meta">· 3 records</span></h2>`)
+    expect(html).toContain(`<h2>${formatDayHeading('2026-11-12')} <span class="oi-meta">· 3 records</span></h2>`)
     // Day heading text is generated from frozen tables, not the locale.
     expect(formatDayHeading('2026-11-13')).toBe('Friday, 13 November 2026')
     expect(formatDayHeading('2026-11-12')).toBe('Thursday, 12 November 2026')
@@ -167,6 +167,19 @@ describe('toHtml', () => {
     expect(html).toContain('What happened next')
   })
 
+  it('leads with History naming and a plain-language summary of what the file is', () => {
+    const html = page()
+    expect(html).toContain('<h1>Open items — History</h1>')
+    expect(html).toContain('<title>Open items History — 6 records — 30 days · all sources</title>')
+    expect(html).toContain('class="oi-meta oi-summary"')
+    expect(html).toContain('This file lists 6 closed records from 30 days · all sources')
+    expect(html).toContain('1 archived record left out')
+    expect(html).toContain('transcript text included')
+    expect(html).toContain('Only settled records are listed')
+    // The surface is History everywhere a reader can see the word.
+    expect(html.toLowerCase()).not.toContain('register')
+  })
+
   it('writes an honest header: filter, count, pruned, generatedAt, versions', () => {
     const html = page()
     expect(html).toContain('<header data-export="header">')
@@ -174,7 +187,7 @@ describe('toHtml', () => {
     expect(html).toContain('<dd>6</dd>')
     expect(html).toContain('<time datetime="2026-11-13T23:45:00.000Z">2026-11-13 23:45 UTC</time>')
     expect(html).toContain('complete — nothing pruned')
-    expect(html).toContain('export schema 1 · store schema 3')
+    expect(html).toContain('export schema 2 · store schema 3')
     expect(html).toContain('dsh-open-items 0.1.0')
     expect(html).toContain('Transcript excerpts</dt><dd>included')
   })
@@ -211,7 +224,7 @@ describe('toHtml', () => {
 
   it('renders an honest empty page instead of a broken one', () => {
     const html = page({}, [])
-    expect(html).toContain('No decisions match this filter. Nothing was pruned from an empty result.')
+    expect(html).toContain('No records match this filter. Nothing was pruned from an empty result.')
     expect(articles(html)).toHaveLength(0)
     expect(html).not.toContain('<section data-day=')
   })

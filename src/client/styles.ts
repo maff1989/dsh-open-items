@@ -1,45 +1,20 @@
 /**
- * Plugin-owned stylesheets for the inbox page, rows, nav row and register.
+ * Plugin-owned shared stylesheets: the state/banner and Resolved-tab shell
+ * units every surface still renders, the kind/answer-option/detail units, the
+ * nav row and the register sheet. The Phase 4 page owns its own chrome in
+ * `page-v2-styles.ts`; the legacy page/row CSS was deleted with that page.
  *
  * rc2 style pass (WP-08): DSH tokens only, feature font-weight <= 500, the
- * 13px row/detail scale through the theme's typography roles, hover under
+ * 13px detail scale through the theme's typography roles, hover under
  * `(hover: hover)`, coarse-pointer field floor, and the role radii/material
- * system: inbox rows and register rows are content cards (R20 + settings-card
- * fill/stroke), grouped content is R16, controls stay at their primitive sizes.
- * The page shell is the Plugins-shaped two-band bar and the 960px content
- * column. The bar no longer shrinks on scroll (round-4: the inert compact state
- * was removed; see UI.md §2, an explicit S-01 deviation).
+ * system: register rows are content cards (R20 + settings-card fill/stroke),
+ * grouped content is R16, controls stay at their primitive sizes.
  *
  * @module dsh-open-items/client/styles
  */
 
-/** Layout, page chrome and shared state rules. */
+/** Shared state, banner and Resolved-tab shell rules. */
 export const PAGE_STYLES = `
-.dsh-oi-page {
-  container-name: dsh-oi-page;
-  container-type: inline-size;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  --oi-page-inset: clamp(24px, 4vw, 48px);
-  --oi-page-top-inset: 28px;
-  padding-top: var(--dsh-frame-top-clearance, 0px);
-  color: var(--dsw-alias-label-primary);
-  font: var(--dsw-font-xs-13);
-}
-@media (width <= 767px) {
-  .dsh-oi-page { --oi-page-inset: 20px; }
-}
-.dsh-oi-pageBar {
-  background: var(--dsw-alias-bg-base);
-  box-sizing: border-box;
-  container-name: dsh-oi-pagebar;
-  container-type: inline-size;
-  flex: none;
-  padding: var(--oi-page-top-inset) var(--oi-page-inset) 16px;
-}
 .dsh-oi-visually-hidden {
   clip-path: inset(50%);
   height: 1px;
@@ -48,120 +23,12 @@ export const PAGE_STYLES = `
   white-space: nowrap;
   width: 1px;
 }
-.dsh-oi-tabsCell {
-  min-width: 0;
-}
-.dsh-oi-listHeader {
-  align-items: center;
-  display: flex;
-  flex: none;
-  gap: 8px;
-  padding: 0 0 8px;
-}
-.dsh-oi-listHeader .dsh-oi-searchWrap {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.dsh-oi-listHeader .dsh-oi-search {
-  width: 100%;
-}
-.dsh-oi-listHeader .dsh-oi-controlButton {
-  flex: none;
-}
-/* The trigger's value ("All workspaces" / a workspace name) already says what it
-   is; dropping the redundant label gives the list search ~70px more width. The
-   accessible name stays on the button. */
-.dsh-oi-listHeader .dsh-oi-controlLabel {
-  display: none;
-}
-.dsh-oi-pushedBar {
-  align-items: center;
-  display: flex;
-  min-height: 28px;
-}
-.dsh-oi-pageHead {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  margin-inline: auto;
-  max-width: 960px;
-  width: 100%;
-}
-.dsh-oi-header {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  justify-content: space-between;
-  padding: 0;
-  width: 100%;
-}
-.dsh-oi-heading {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  min-width: 0;
-}
-.dsh-oi-title {
-  font: var(--dsw-font-l-20);
-  margin: 0;
-}
-.dsh-oi-counts {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.dsh-oi-tabsRow {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  justify-content: space-between;
-  width: 100%;
-}
-.dsh-oi-tabs {
-  box-sizing: border-box;
-  flex: 0 1 400px;
-  max-width: 400px;
-  min-width: 0;
-  width: 400px;
-}
-.dsh-oi-tools {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-inline-start: auto;
-}
-.dsh-oi-searchWrap {
-  display: inline-flex;
-  flex: 0 1 240px;
-  min-width: 160px;
-  position: relative;
-}
 .dsh-oi-search {
   box-sizing: border-box;
   flex: 1 1 auto;
   min-width: 0;
   padding-inline-end: 28px;
   width: 240px;
-}
-.dsh-oi-searchClear {
-  height: 24px;
-  inset-inline-end: 4px;
-  padding: 0;
-  position: absolute;
-  top: 4px;
-  width: 24px;
-}
-.dsh-oi-controls {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  justify-content: flex-end;
 }
 .dsh-oi-controlLabel {
   color: var(--dsw-alias-label-secondary);
@@ -193,7 +60,7 @@ export const PAGE_STYLES = `
   margin: 0 auto 8px;
   max-width: 960px;
   padding: 8px 10px;
-  width: calc(100% - 2 * var(--oi-page-inset));
+  width: calc(100% - 2 * var(--oi-page-inset, 24px));
 }
 .dsh-oi-banner--offline {
   background: var(--dsw-alias-state-warn-tertiary, var(--dsw-alias-bg-layer-2));
@@ -202,104 +69,6 @@ export const PAGE_STYLES = `
 .dsh-oi-banner--error {
   border: 1px solid var(--dsw-alias-state-error-primary);
   color: var(--dsw-alias-label-secondary);
-}
-.dsh-oi-columns {
-  box-sizing: border-box;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  margin-inline: auto;
-  max-width: calc(960px + 2 * var(--oi-page-inset));
-  min-height: 0;
-  padding: 16px var(--oi-page-inset) 0;
-  width: 100%;
-}
-.dsh-oi-listColumn {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-}
-.dsh-oi-listScroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 0 0 48px;
-  scrollbar-gutter: stable;
-}
-.dsh-oi-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.dsh-oi-groups[hidden] { display: none; }
-.dsh-oi-group {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  position: relative;
-}
-.dsh-oi-groupRows {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  list-style: none;
-  margin: 6px 0 0;
-  padding: 0;
-}
-.dsh-oi-groupHeader {
-  align-items: center;
-  background: var(--dsw-alias-bg-base);
-  box-sizing: border-box;
-  display: flex;
-  gap: 8px;
-  min-height: 32px;
-  padding: 2px 0;
-  position: sticky;
-  top: 0;
-  z-index: 1;
-}
-.dsh-oi-group[data-nested='true'] .dsh-oi-groupHeader {
-  top: 32px;
-  z-index: 2;
-}
-.dsh-oi-groupMeta {
-  align-items: center;
-  color: var(--dsw-alias-label-tertiary);
-  display: inline-flex;
-  flex: none;
-  font: var(--dsw-font-xxxs-11);
-  gap: 6px;
-  margin-inline-start: auto;
-  white-space: nowrap;
-}
-.dsh-oi-groupCount {
-  color: var(--dsw-alias-label-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.dsh-oi-groupUpdated {
-  font-variant-numeric: tabular-nums;
-}
-.dsh-oi-groupOpen {
-  flex: none;
-  padding-inline: 6px;
-  white-space: nowrap;
-}
-@container dsh-oi-page (min-width: 880px) {
-  .dsh-oi-groupOpenLabel { display: none; }
-}
-@container dsh-oi-page (max-width: 479.98px) {
-  .dsh-oi-groupOpenLabel { display: none; }
-}
-.dsh-oi-detailColumn {
-  display: none;
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-  overflow-y: auto;
-  padding: 0 0 48px;
 }
 .dsh-oi-inlineDetail {
   background: var(--dsw-alias-bg-layer-1);
@@ -310,6 +79,17 @@ export const PAGE_STYLES = `
   list-style: none;
   margin: 4px 0 0;
   padding: 0 4px 8px;
+}
+.dsh-oi-inlineTools {
+  align-items: center;
+  display: flex;
+  justify-content: flex-end;
+  min-height: 0;
+}
+/* The explicit collapse control exists for the medium band, where the row is
+   the toggle and the detail's Back control is hidden; wide/narrow keep Back. */
+.dsh-oi-inlineClose {
+  display: none;
 }
 .dsh-oi-back {
   align-self: flex-start;
@@ -335,11 +115,6 @@ export const PAGE_STYLES = `
 .dsh-oi-stateBody {
   margin: 0;
 }
-.dsh-oi-stateMeta {
-  color: var(--dsw-alias-label-tertiary);
-  font: var(--dsw-font-xxs-12);
-  margin: 0;
-}
 .dsh-oi-skeleton {
   display: flex;
   flex-direction: column;
@@ -357,166 +132,7 @@ export const PAGE_STYLES = `
   40% { opacity: 0.6; }
   80%, 100% { opacity: 1; }
 }
-.dsh-oi-loadMore {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: center;
-  padding: 10px 12px 0;
-}
-.dsh-oi-loadMoreError {
-  color: var(--dsw-alias-state-error-primary);
-  font: var(--dsw-font-xxs-12);
-  margin: 8px 0 0;
-  padding: 0 12px;
-}
-.dsh-oi-loadMoreNote {
-  color: var(--dsw-alias-label-tertiary);
-  font: var(--dsw-font-xxs-12);
-}
-.dsh-oi-bulkBar {
-  align-items: center;
-  background: var(--dsw-alias-bg-layer-1);
-  border-radius: var(--dsw-radius-md);
-  display: flex;
-  flex-wrap: wrap;
-  font: var(--dsw-font-xxs-12);
-  gap: 8px;
-  margin-bottom: 8px;
-  padding: 6px 8px;
-}
-.dsh-oi-bulkBar > span {
-  color: var(--dsw-alias-label-secondary);
-  margin-inline-end: auto;
-}
-.dsh-oi-rowCheck {
-  flex: none;
-  font-size: 0;
-  gap: 0;
-}
-.dsh-oi-noticeLine {
-  align-items: center;
-  color: var(--dsw-alias-label-secondary);
-  display: flex;
-  flex-wrap: wrap;
-  font: var(--dsw-font-xxs-12);
-  gap: 8px;
-  padding: 0 2px 12px;
-}
-.dsh-oi-fyi {
-  border-top: 0.5px solid var(--dsw-alias-border-l1);
-  display: flex;
-  flex-direction: column;
-  margin-top: 16px;
-  padding-top: 8px;
-}
-.dsh-oi-listCaption {
-  color: var(--dsw-alias-label-tertiary);
-  font: var(--dsw-font-xxs-12);
-  margin: 0;
-  padding: 0 2px 10px;
-}
-.dsh-oi-shortcutHint {
-  color: var(--dsw-alias-label-tertiary);
-  font: var(--dsw-font-xxxs-11);
-  margin: 0;
-  padding: 12px 2px 0;
-  text-align: center;
-}
-@container dsh-oi-page (min-width: 640px) {
-  .dsh-oi-search { max-width: 260px; }
-  .dsh-oi-back { display: none; }
-  .dsh-oi-inlineDetail { display: block; padding: 12px 14px; }
-}
-@container dsh-oi-page (min-width: 880px) {
-  .dsh-oi-columns {
-    display: grid;
-    grid-template-columns: minmax(320px, 400px) minmax(0, 1fr);
-  }
-  .dsh-oi-listColumn {
-    border-inline-end: 0.5px solid var(--dsw-alias-border-l1);
-  }
-  .dsh-oi-detailColumn {
-    display: block;
-    padding-inline-start: 16px;
-  }
-  .dsh-oi-detail {
-    height: 100%;
-    min-height: 0;
-  }
-  .dsh-oi-detailScroll {
-    flex: 1 1 auto;
-    overflow-y: auto;
-    padding-bottom: 16px;
-  }
-  .dsh-oi-detailColumn {
-    padding-bottom: 0;
-  }
-  .dsh-oi-inlineDetail { display: none; }
-}
-@container dsh-oi-page (max-width: 639px) {
-  .dsh-oi-page[data-selected='true'] .dsh-oi-listColumn { display: none; }
-  /* The pushed detail owns the whole page: body scrolls, footer pinned. */
-  .dsh-oi-page[data-selected='true'] .dsh-oi-detailColumn {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    overflow: hidden;
-    padding-bottom: 0;
-  }
-  .dsh-oi-page[data-selected='true'] .dsh-oi-detail {
-    height: 100%;
-    min-height: 0;
-  }
-  .dsh-oi-page[data-selected='true'] .dsh-oi-detailScroll {
-    flex: 1 1 auto;
-    overflow-y: auto;
-    padding-bottom: 16px;
-  }
-  .dsh-oi-page[data-pushed='true'] .dsh-oi-back { display: none; }
-  .dsh-oi-inlineDetail { display: none; }
-}
-@container dsh-oi-page (min-width: 880px) {
-  /* Column-aligned page bar (OD-17 exception, round-4): the second bar row uses
-     the master-detail grid so the tab strip and the list header's filters sit
-     over the list column, and the rule continues the list/detail divider. */
-  .dsh-oi-tabsRow {
-    display: grid;
-    grid-template-columns: minmax(320px, 400px) minmax(0, 1fr);
-  }
-  .dsh-oi-tabsCell {
-    border-inline-end: 0.5px solid var(--dsw-alias-border-l1);
-    min-width: 0;
-    padding-inline-end: 16px;
-  }
-  .dsh-oi-tabsCell .dsh-oi-tabs {
-    flex: 1 1 auto;
-    max-width: none;
-    width: 100%;
-  }
-  .dsh-oi-controls {
-    padding-inline-start: 16px;
-  }
-}
-@container dsh-oi-pagebar (max-width: 639.98px) {
-  .dsh-oi-tabs { max-width: 100%; }
-  .dsh-oi-tabs [role='tab'] { padding-inline: 8px; }
-}
-@container dsh-oi-pagebar (max-width: 599.98px) {
-  .dsh-oi-page[data-phone='true'] .dsh-oi-tabsRow > .dsh-oi-tabsCell {
-    flex: 0 1 auto;
-  }
-  .dsh-oi-tabsRow { gap: 6px; }
-  .dsh-oi-tabsRow > :first-child {
-    flex: 1 0 100%;
-    min-width: 0;
-  }
-  .dsh-oi-tools { margin-inline-start: auto; }
-  .dsh-oi-controls { gap: 8px; }
-}
 @media (prefers-reduced-motion: reduce) {
-  .dsh-oi-pageBar { transition: none; }
   .dsh-oi-skeletonRow { animation: none; }
 }
 @media (pointer: coarse) {
@@ -524,98 +140,8 @@ export const PAGE_STYLES = `
 }
 `
 
-/** Item row and detail-pane rules. */
+/** The shared kind, answer-option and detail-pane units. */
 export const ROW_STYLES = `
-.dsh-oi-row {
-  background: var(--dsw-alias-settings-card-fill);
-  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
-  border-radius: var(--dsw-radius-xl);
-  box-sizing: border-box;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  justify-content: center;
-  min-height: 76px;
-  padding: 10px 14px;
-}
-@media (hover: hover) {
-  .dsh-oi-row:not([data-selected='true']):hover {
-    border-color: var(--dsw-alias-border-l3);
-  }
-}
-.dsh-oi-row[data-selected='true'] {
-  border-color: var(--dsw-alias-state-business-primary);
-  box-shadow: inset 2px 0 0 var(--dsw-alias-state-business-primary);
-}
-.dsh-oi-rowTop {
-  align-items: center;
-  display: flex;
-  gap: 8px;
-  min-height: 20px;
-  min-width: 0;
-}
-.dsh-oi-grade {
-  align-items: center;
-  display: inline-flex;
-  flex: 0 0 6px;
-  justify-content: center;
-  width: 6px;
-}
-.dsh-oi-grade[data-severity='2'] .dsh-oi-gradeDot {
-  color: var(--dsw-alias-state-business-primary);
-}
-.dsh-oi-rowSelect {
-  background: none;
-  border: 0;
-  color: inherit;
-  cursor: pointer;
-  display: block;
-  flex: 1 1 auto;
-  font: inherit;
-  min-width: 0;
-  padding: 0;
-  text-align: start;
-}
-.dsh-oi-rowSelect:focus-visible {
-  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: 2px;
-}
-.dsh-oi-rowTitle {
-  color: var(--dsw-alias-label-primary);
-  display: block;
-  font: var(--dsw-font-xs-13);
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.dsh-oi-waiting {
-  color: var(--dsw-alias-label-tertiary);
-  flex: none;
-  font: var(--dsw-font-xxxs-11);
-  font-variant-numeric: tabular-nums;
-  margin-inline-start: auto;
-  white-space: nowrap;
-}
-.dsh-oi-rowBottom {
-  align-items: center;
-  display: flex;
-  gap: 8px;
-  min-height: 28px;
-  min-width: 0;
-}
-.dsh-oi-rowMeta {
-  align-items: center;
-  color: var(--dsw-alias-label-tertiary);
-  display: flex;
-  flex: 1 1 auto;
-  font: var(--dsw-font-xxs-12);
-  gap: 6px;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
 .dsh-oi-kindMark {
   align-items: center;
   color: var(--dsw-alias-label-secondary);
@@ -630,26 +156,6 @@ export const ROW_STYLES = `
   align-items: center;
   color: inherit;
   display: inline-flex;
-}
-.dsh-oi-rowTurn {
-  color: var(--dsw-alias-label-tertiary);
-  flex: none;
-  font: var(--dsw-font-xxxs-11);
-  white-space: nowrap;
-}
-.dsh-oi-rowActions {
-  align-items: center;
-  display: flex;
-  flex: none;
-  gap: 6px;
-  margin-inline-start: auto;
-}
-.dsh-oi-rowChevron {
-  align-items: center;
-  color: var(--dsw-alias-label-tertiary);
-  display: inline-flex;
-  flex: none;
-  margin-inline-start: auto;
 }
 .dsh-oi-optionList {
   display: flex;
@@ -711,24 +217,6 @@ export const ROW_STYLES = `
 .dsh-oi-optionRecommended {
   flex: none;
 }
-.dsh-oi-rowEvidence {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 2px 0 0 20px;
-}
-.dsh-oi-rowQuote {
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  border-inline-start: 2px solid var(--dsw-alias-label-caption);
-  color: var(--dsw-alias-label-secondary);
-  display: -webkit-box;
-  font: var(--dsw-font-xxs-12);
-  margin: 0;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  padding-inline-start: 8px;
-}
 .dsh-oi-delivery {
   align-items: center;
   display: inline-flex;
@@ -743,17 +231,6 @@ export const ROW_STYLES = `
   display: flex;
   flex-direction: column;
   max-width: 600px;
-}
-.dsh-oi-detailScroll {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-height: 0;
-}
-.dsh-oi-detailHeader {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 .dsh-oi-detailHead {
   align-items: center;
@@ -818,30 +295,6 @@ export const ROW_STYLES = `
   flex-wrap: wrap;
   gap: 8px;
 }
-.dsh-oi-detailFooter {
-  background: var(--dsw-alias-bg-base);
-  border-top: 0.5px solid var(--dsw-alias-border-l1);
-  display: flex;
-  flex-direction: column;
-  flex: none;
-  gap: 8px;
-  padding: 12px 0;
-}
-.dsh-oi-detailFooterActions {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: space-between;
-}
-.dsh-oi-detailFooterQuiet {
-  align-items: center;
-  display: flex;
-  gap: 4px;
-}
-.dsh-oi-detailWake {
-  margin: 0;
-}
 .dsh-oi-detailFailure {
   color: var(--dsw-alias-state-error-primary);
   font: var(--dsw-font-xxs-12);
@@ -892,10 +345,10 @@ export const SETTINGS_STYLES = `
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  padding-right: 48px;
+  padding-inline-end: 48px;
 }
 @media (max-width: 767px) {
-  .dsh-oi-settings__rowText { padding-right: 16px; }
+  .dsh-oi-settings__rowText { padding-inline-end: 16px; }
 }
 .dsh-oi-settings__rowTitle {
   color: var(--dsw-alias-label-primary);
@@ -905,11 +358,32 @@ export const SETTINGS_STYLES = `
   color: var(--dsw-alias-label-tertiary);
   font: var(--dsw-font-xxs-12);
 }
+.dsh-oi-settings__rowMeta {
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+}
+.dsh-oi-settings__egress,
+.dsh-oi-settings__hint {
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+  margin: 2px 0 0;
+}
+.dsh-oi-settings__hint { color: var(--dsw-alias-state-warn-primary); }
 .dsh-oi-settings__control {
   align-items: center;
   display: inline-flex;
   flex: none;
   gap: 8px;
+}
+/* 300px-first: below 480px the switch drops under its explanation instead of
+   squeezing the text column (the text keeps its full measure). */
+@media (max-width: 479px) {
+  .dsh-oi-settings__row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .dsh-oi-settings__rowText { padding-inline-end: 0; }
 }
 .dsh-oi-settings__status {
   align-items: center;
@@ -974,6 +448,15 @@ export const REGISTER_STYLES = `
   max-width: 260px;
   min-width: 140px;
   width: auto;
+}
+/* Refresh and Export travel together: a wrapped bar must not orphan one button
+   on a line of its own (measured at 880 with a non-default period). */
+.dsh-oi-registerActions {
+  align-items: center;
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin-inline-start: auto;
 }
 .dsh-oi-registerChip {
   flex: none;
@@ -1084,7 +567,7 @@ export const REGISTER_STYLES = `
   flex-direction: column;
   gap: 1px;
   padding: 0;
-  text-align: left;
+  text-align: start;
   width: 100%;
 }
 .dsh-oi-regSelect:focus-visible {

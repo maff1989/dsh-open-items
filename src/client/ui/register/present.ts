@@ -13,6 +13,7 @@
  * @module dsh-open-items/client/ui/register/present
  */
 import type { OpenItemRecord, Resolution } from '../../../shared/schema'
+import type { RegisterNotice } from '../../data/register-store'
 import { absoluteLabel, relativeLabel, type PageTranslate } from '../../format'
 import {
   acknowledgementOf,
@@ -45,8 +46,16 @@ export function decisionHeadlineOf(t: PageTranslate, record: OpenItemRecord): st
       return withNote(t, decision.action, decision.note)
     case 'dismiss':
       return withNote(t, t('register.decision.notAnItem'), decision.reason)
-    case 'detector':
-      return `${t('register.decision.closedAutomatically')} · ${detectorPhraseOf(t, decision.code)}`
+    case 'detector': {
+      // The row's source word already says the closure was automatic, so the
+      // headline states *why* it closed (the detector family). A candidate-tier
+      // closure whose code has no named family still needs the not-reviewed
+      // fact, which is the one case where the phrase must say it.
+      const phrase = detectorPhraseOf(t, decision.code)
+      return record.tier === 'candidate' && detectorFamilyOf(decision.code) === 'other'
+        ? `${t('register.decision.notReviewed')} · ${phrase}`
+        : phrase
+    }
     case 'none':
       return '—'
   }
@@ -75,7 +84,9 @@ export function decisionBodyOf(t: PageTranslate, record: OpenItemRecord): string
     case 'dismiss':
       return withNote(t, t('register.decision.notAnItem'), decision.reason)
     case 'detector':
-      return t('register.decision.closedAutomatically')
+      return record.tier === 'candidate'
+        ? t('register.decision.closedAutomaticallyNotReviewed')
+        : t('register.decision.closedAutomatically')
     case 'none':
       return '—'
   }
@@ -113,6 +124,14 @@ export function detectorPhraseOf(t: PageTranslate, code: string | undefined): st
       return t('register.detector.question')
     case 'session':
       return t('register.detector.session')
+    case 'cap':
+      return t('register.detector.cap')
+    case 'superseded':
+      return t('register.detector.superseded')
+    case 'duplicate':
+      return t('register.detector.duplicate')
+    case 'expired':
+      return t('register.detector.expired')
     case 'other':
       return t('register.detector.other')
   }
@@ -175,6 +194,42 @@ export function historyKindLabelOf(t: PageTranslate, resolution: Resolution): st
   }
 }
 
+/** Copy keys of the audit actions the Host records, so no raw action leaks. */
+const HISTORY_ACTION_KEYS = {
+  raised: 'register.history.action.raised',
+  answered: 'register.history.action.answered',
+  replied: 'register.history.action.replied',
+  'reply-failed': 'register.history.action.replyFailed',
+  dismissed: 'register.history.action.dismissed',
+  promoted: 'register.history.action.promoted',
+  reclassified: 'register.history.action.reclassified',
+  suppressed: 'register.history.action.suppressed',
+  acknowledged: 'register.history.action.acknowledged',
+  reopened: 'register.history.action.reopened',
+  snoozed: 'register.history.action.snoozed',
+  'deleted-forever': 'register.history.action.deletedForever',
+  delivery: 'register.history.action.delivery',
+  'acknowledgement-none': 'register.history.action.noAcknowledgement',
+  archived: 'register.history.action.archived',
+  're-raise-suppressed': 'register.history.action.reRaiseSuppressed',
+  're-raised': 'register.history.action.reRaised',
+  resolved: 'register.history.action.resolved',
+  woke: 'register.history.action.woke',
+} as const
+
+/**
+ * Localized label of one audit action. An action this build does not know is
+ * shown as its raw code: the audit trail stays readable and auditable, and the
+ * surface never invents a meaning.
+ * @param t - translator.
+ * @param action - the recorded action string.
+ * @returns the label to render.
+ */
+export function historyActionLabelOf(t: PageTranslate, action: string): string {
+  const key = HISTORY_ACTION_KEYS[action as keyof typeof HISTORY_ACTION_KEYS]
+  return key === undefined ? action : t(key)
+}
+
 /** One history row: earlier resolutions plus the recorded audit actions. */
 export interface HistoryLine {
   readonly key: string
@@ -209,7 +264,7 @@ export function historyLinesOf(t: PageTranslate, record: OpenItemRecord, now: nu
       key: `history-${String(index)}`,
       at: entry.at,
       label: t('register.history.entry', {
-        kind: entry.action,
+        kind: historyActionLabelOf(t, entry.action),
         time: `${absoluteLabel(entry.at)} (${relativeLabel(t, entry.at, now)})`,
       }),
       ...(entry.detail === undefined || entry.detail === '' ? {} : { detail: entry.detail }),
@@ -251,6 +306,39 @@ export function outcomeWordOf(t: PageTranslate, record: OpenItemRecord): string 
     case 'detected-closed':
       return t('register.decision.closedAutomatically')
     case undefined:
-      return t('register.band.note')
+      return t('register.sourceWord.inFlight')
+  }
+}
+
+/**
+ * Localized copy of one store notice.
+ *
+ * Owned here so the tab-level status line and any surviving surface phrase a
+ * reopened/deleted/exported outcome identically (H6: feedback lives where it
+ * survives the row/detail unmounting).
+ * @param t - namespace-bound translator.
+ * @param notice - typed store notice.
+ * @returns the sentence to render.
+ */
+export function noticeTextOf(t: PageTranslate, notice: RegisterNotice): string {
+  if (notice.tone === 'ok') {
+    if (notice.code === 'reopened') return t('register.detail.reopen.ok')
+    if (notice.code === 'deleted') return t('register.detail.delete.ok')
+    return t('export.ok', {
+      filename: notice.filename ?? '',
+      size: notice.byteLength === undefined ? '0' : String(Math.max(1, Math.round(notice.byteLength / 1024))),
+    })
+  }
+  switch (notice.code) {
+    case 'reopen-failed':
+      return t('register.detail.reopen.error', { message: notice.message })
+    case 'delete-failed':
+      return t('register.detail.delete.error', { message: notice.message })
+    case 'unavailable':
+      return notice.message === 'delete-unavailable'
+        ? t('register.detail.delete.unavailable')
+        : t('register.detail.reopen.unavailable')
+    case 'export-failed':
+      return t('export.error', { message: notice.message })
   }
 }

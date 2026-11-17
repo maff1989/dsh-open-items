@@ -38,8 +38,11 @@ import type {
 /**
  * Version of the *file layout* (columns, keys, HTML DOM). Adding a field bumps
  * this; removing or reordering one is a breaking change (DESIGN §7.4.7 rule 3).
+ *
+ * Schema 2 adds the plain-language summary: a comment row (CSV), a header
+ * paragraph (HTML) and a `summary` key on the JSONL header line (PHASE-7 H3).
  */
-export const EXPORT_SCHEMA_VERSION = 1
+export const EXPORT_SCHEMA_VERSION = 2
 
 /** The three shipped encodings of one filtered result set. */
 export type ExportFormat = 'csv' | 'jsonl' | 'html'
@@ -48,7 +51,11 @@ export type ExportFormat = 'csv' | 'jsonl' | 'html'
 export interface ExportOptions {
   /** Encoding of the same result set. */
   readonly format: ExportFormat
-  /** Include resolutions whose retention class is `archived` (older than 365 d). */
+  /**
+   * Include resolutions whose retention class is `archived` alongside the
+   * active matches. This cannot be a fixed day count: the deployment decides
+   * how long its archive holds records.
+   */
   readonly includeArchive: boolean
   /** Include transcript-derived text (`body` and `quote`). Default per format is decided by the dialog. */
   readonly includeExcerpts: boolean
@@ -522,6 +529,33 @@ interface ExportFacts {
   readonly generatedAt: string
 }
 
+/**
+ * The plain-language summary at the top of every file (PHASE-7 H3).
+ *
+ * It says what the file is, how many closed records it lists, the filter, the
+ * export time, whether archived records and transcript text are in it, and
+ * whether the history is complete — the same facts the machine header carries,
+ * phrased for a reader. Deterministic: it reads only the selection and options.
+ * @param selection - filtered result set.
+ * @param options - export request.
+ * @returns one sentence (no commas so the CSV comment stays a single cell).
+ */
+export function exportSummarySentence(selection: ExportSelection, options: ExportOptions): string {
+  const count = selection.records.length
+  const archivedCount = options.includeArchive ? selection.archivedIncluded : selection.archivedExcluded
+  const records = `${String(count)} closed record${count === 1 ? '' : 's'}`
+  const archived = options.includeArchive
+    ? `${String(archivedCount)} archived record${archivedCount === 1 ? '' : 's'} included`
+    : `${String(archivedCount)} archived record${archivedCount === 1 ? '' : 's'} left out`
+  const excerpts = options.includeExcerpts ? 'transcript text included' : 'no transcript text'
+  const completeness = options.earlierRecordsPruned
+    ? 'earlier records were pruned so this file is not the complete history'
+    : 'nothing was pruned so this file is complete'
+  return `This file lists ${records} from ${options.filterLabel} — exported ${formatUtcInstant(options.generatedAt)}. `
+    + `${archived}; ${excerpts}; ${completeness}. `
+    + 'Only settled records are listed: answers still waiting on a session are not included.'
+}
+
 /** Facts derived once per export. */
 function factsOf(selection: ExportSelection, options: ExportOptions): ExportFacts {
   return {
@@ -546,7 +580,7 @@ export function csvHeaderComment(selection: ExportSelection, options: ExportOpti
   const archive = options.includeArchive
     ? `archive-included(${String(facts.archivedIncluded)}-compacted)`
     : `archive-excluded(${String(facts.archivedExcluded)}-omitted)`
-  return `# dsh-open-items register export · exportSchema=${String(EXPORT_SCHEMA_VERSION)}`
+  return `# dsh-open-items history export · exportSchema=${String(EXPORT_SCHEMA_VERSION)}`
     + ` · storeSchema=${String(options.schemaVersion)} · plugin=${options.pluginVersion}`
     + ` · generatedAt=${facts.generatedAt} · filter=${quoteFact(options.filterLabel)}`
     + ` · records=${String(facts.recordCount)} · ${archive} · ${excerpts} · ${pruned}`
@@ -611,9 +645,22 @@ export function toCsv(records: readonly OpenItemRecord[], options: ExportOptions
   return csvChunks(selectExportRecords(records, options), options).join('')
 }
 
-/** Chunked CSV: the header comment, the column row and each data row. */
+/** Flatten one sentence into a comment row: one cell, no quotes, no commas. */
+function commentText(text: string): string {
+  return text
+    .replace(/\s+/gu, ' ')
+    .replace(/[",]/gu, ' ')
+    .replace(/ +/gu, ' ')
+    .trim()
+}
+
+/** Chunked CSV: the facts row, the plain-language summary, the column row and each data row. */
 function csvChunks(selection: ExportSelection, options: ExportOptions): string[] {
-  const chunks: string[] = [`${csvHeaderComment(selection, options)}\n`, `${CSV_COLUMNS.join(',')}\n`]
+  const chunks: string[] = [
+    `${csvHeaderComment(selection, options)}\n`,
+    `# ${commentText(exportSummarySentence(selection, options))}\n`,
+    `${CSV_COLUMNS.join(',')}\n`,
+  ]
   for (const row of csvRows(selection, options)) chunks.push(`${row}\n`)
   return chunks
 }
@@ -676,6 +723,7 @@ export const JSONL_HEADER_KEYS: readonly string[] = [
   'includeExcerpts',
   'archivedIncluded',
   'archivedExcluded',
+  'summary',
 ]
 
 /** One ordered JSON object as a single line. */
@@ -903,6 +951,7 @@ export function jsonlHeaderLine(selection: ExportSelection, options: ExportOptio
     ['includeExcerpts', options.includeExcerpts],
     ['archivedIncluded', facts.archivedIncluded],
     ['archivedExcluded', facts.archivedExcluded],
+    ['summary', exportSummarySentence(selection, options)],
   ])
 }
 
@@ -1144,8 +1193,9 @@ function pageHeader(selection: ExportSelection, options: ExportOptions): string 
     : 'complete — nothing pruned'
   const excerpts = options.includeExcerpts ? 'included' : 'excluded'
   return '<header data-export="header">'
-    + '<h1>Open items register</h1>'
+    + '<h1>Open items — History</h1>'
     + '<p class="oi-meta">What closed, what you chose, and whether the session acted on it.</p>'
+    + `<p class="oi-meta oi-summary">${escapeHtml(exportSummarySentence(selection, options))}</p>`
     + '<dl class="oi-export-facts">'
     + `<dt>Filter</dt><dd>${escapeHtml(options.filterLabel)}</dd>`
     + `<dt>Records</dt><dd>${String(facts.recordCount)}</dd>`
@@ -1163,7 +1213,7 @@ function pageHeader(selection: ExportSelection, options: ExportOptions): string 
 /** The `<title>`: deterministic from the filter and count. */
 function pageTitle(selection: ExportSelection, options: ExportOptions): string {
   const count = selection.records.length
-  return `Open items register — ${String(count)} decision${count === 1 ? '' : 's'} — ${options.filterLabel}`
+  return `Open items History — ${String(count)} record${count === 1 ? '' : 's'} — ${options.filterLabel}`
 }
 
 /** Group the sorted records by UTC day, preserving the descending order. */
@@ -1199,14 +1249,14 @@ function htmlChunks(selection: ExportSelection, options: ExportOptions): string[
   chunks.push(`<title>${escapeHtml(pageTitle(selection, options))}</title>\n`)
   chunks.push(`<style>${buildStylesheet()}</style>\n</head>\n<body>\n`)
   chunks.push(pageHeader(selection, options))
-  chunks.push('<main data-export="register">\n')
+  chunks.push('<main data-export="history">\n')
   if (selection.records.length === 0) {
-    chunks.push('<p class="oi-empty">No decisions match this filter. Nothing was pruned from an empty result.</p>\n')
+    chunks.push('<p class="oi-empty">No records match this filter. Nothing was pruned from an empty result.</p>\n')
   }
   for (const group of groupByDay(selection.records)) {
     const count = group.records.length
     chunks.push(`<section data-day="${attribute(group.day)}">\n<h2>${escapeHtml(formatDayHeading(group.day))}`
-      + ` <span class="oi-meta">· ${String(count)} decision${count === 1 ? '' : 's'}</span></h2>\n`)
+      + ` <span class="oi-meta">· ${String(count)} record${count === 1 ? '' : 's'}</span></h2>\n`)
     for (const record of group.records) chunks.push(`${articleOf(record, options)}\n`)
     chunks.push('</section>\n')
   }

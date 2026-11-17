@@ -174,6 +174,17 @@ describe('carrier detection', () => {
     expect(controller.canAnswer(makeItem())).toBe(true)
     expect(controller.canAnswer(makeItem({ state: 'awaiting' }))).toBe(false)
     expect(controller.canAnswer(makeItem({ state: 'resolved' }))).toBe(false)
+    // `stale` is listed as Needs you but the Host reply route accepts only
+    // `open`; D10's fallback applies (explain + open the session).
+    expect(controller.canAnswer(makeItem({ state: 'stale' }))).toBe(false)
+  })
+
+  it('refuses to answer a stale item without touching the route', async () => {
+    const { calls, transport } = fakeTransport(r => appliedValue(makeItem(), { type: 'text', text: 'x' }))
+    const controller = createSettleController({ context: fakeContext(), transport, hello: () => hello(false) })
+    const result = await controller.answer(makeItem({ state: 'stale' }), { type: 'text', text: 'x' })
+    expect(result).toEqual({ kind: 'unavailable', reason: 'not-answerable' })
+    expect(calls).toHaveLength(0)
   })
 })
 

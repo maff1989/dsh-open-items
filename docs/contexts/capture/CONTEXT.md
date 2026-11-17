@@ -223,12 +223,11 @@ uses them as follows.
   designed, so the family is deliberately outside dispatch. The seam: the dispatch table plus the
   family's fold and closure rules, kept so the gate can be designed without changing the draft
   contract. Recorded as **Out of Scope** in [structural capture](specs/structural-capture.md).
-- **Candidate expiry by time.** A candidate leaves the open set by confirmation, suppression,
-  supersession, the per-session bound, or a one-time migration/reconciliation closure that retires
-  or de-duplicates candidates at activation or after a scan (see
-  [candidate tier §Migration and reconciliation closures](specs/candidate-tier.md#migration-and-reconciliation-closures)).
-  A time-based expiry is not part of the design. Seam: the supersession lifecycle and the
-  batch-aware bound.
+- **A user-visible candidate-decay preference.** Unreviewed suggestions expire on the deployment's
+  `candidateDecayDays` window (default 14; `0` disables): the sweep resolves them as
+  *expired — not reviewed* with no suppressor, and Review and History report the closures (decided
+  2026-11-16). Whether the user should see or change the window in Settings is not decided. Seam:
+  the existing sweep and the settings record.
 - **A wider inference read.** Inference reads one turn's final assistant text and the last plan
   snapshot; reading an earlier turn's text is not decided. Seam: the fold's per-turn text state.
 - **Extraction beyond a second opinion.** A model may drop or refine a candidate, never create or
@@ -248,6 +247,6 @@ closers, the driving model, the fork cut, replay and provenance; [candidate tier
 — the declared ingress, dedupe, roll-up and result bounds; and [historical capture](specs/historical-capture.md)
 — backfill, rescan, hydration, the cursor skip proof, version coupling and the durable report.
 
-The design packet at the repository root owns the mechanics and the measured evidence:
-[DESIGN.md](../../../../DESIGN.md) §3.2 (capture is a projection), §4 (the capture steps), §2.4
-(root sessions only). Read it after these documents, not instead of them.
+The mechanics are the code's; the measured cost is in [perf.md](../../perf.md) and the release
+evidence in [VERIFY.md](../../../VERIFY.md). Read those after these documents, not instead of
+them.

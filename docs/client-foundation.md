@@ -1,30 +1,34 @@
 # Client foundation and browser-half contract
 
-The browser half of `dsh-open-items`: the build/load contract, the shipped
-composition, and the constraints the next changes build on. Screens are
-[`../../UI.md`](../../UI.md); architecture is [`../../DESIGN.md`](../../DESIGN.md)
-§5. This document describes the **shipped rc2 foundation (`0.1.0-rc.2`)** plus
-the unreleased remediation's client surfaces (candidates, Settings page with its
-round-2 third toggle) and the remaining deferred items.
+The browser half of `dsh-open-items`: the build/load contract, the current
+surface composition, and the constraints the next changes build on. The screens
+are specified in [`contexts/surfaces/specs/`](contexts/surfaces/specs/) and the
+system's shape is in [`ARCHITECTURE.md`](ARCHITECTURE.md). This document
+describes the **current browser half** (the 2026-11-16 UX-remediation surfaces)
+and the remaining deferred items. The dated phase records below are history;
+[`../VERIFY.md`](../VERIFY.md) is the release evidence.
 
-## What ships
+## What exists
 
 | Surface | Registration | State |
 |---|---|---|
-| Global **Open items** page | root `main` keyed slot, key `open-items` | rc1 shell/tabs/lens/detail; rc2 WP-06/07 adds the `SegmentedControl`/`Menu`/`Pill` filter set, session filter, paging, keyboard subset and page-title count; WP-08 phase 1 ships typography/material, the Plugins-page shell is phase 2 |
-| Left-nav row | `sidebar.panellist`, id `open-items`, order `30` | rc1: icon + count pill. **rc2:** dot-only new indicator; the count lives in the page title (OD-16) |
-| In-session card | `tool.call.toolview` keyed `open_items` | rc1: rendered + hydrated; rc2 phase 1: R16/`bg-base`/hairline material and shipped answer primitives |
-| Per-session right-panel tab | right-panel tab registration + keyed body | rc1: shipped; rc2: `Pill`/`Menu`/`DisclosureRow`, footer/Show more and session-filtered *View all* shipped; evidence reveal/`loadThrough` deferred |
-| **Candidates tab + candidate row/detail** | existing page tabs/rows | **remediation:** prose-gate evidence (quote + turn), **It's an item** (promote) / **Not an item** (suppress), CAS pending/conflict/failure states, never in Needs you |
-| **Settings → Open Items** | `settings.section`, id `open-items`, order `40`, locale `openItems` | **remediation + round 2:** three `Switch` rows — `modelNudge` (default off), `proseCandidates` (default on), `llmExtraction` (default off; deployment-configured, exact copy in UI.md §14.2); CAS via the `settings` endpoint, Host truth, no Save button, no read until mount, refresh on `connection/reset` |
+| Global **Open items** page | root `main` keyed slot, key `open-items` | the flat urgency-first Needs-you queue, Review (suggestions), History (two-half journal, Waiting-on-the-agent band, archive period, export dialog), Snoozed filter, new-since chip, one filter band, grouping, bulk bar, shortcut sheet and detail pane; page state survives navigation |
+| Left-nav row | `sidebar.panellist`, id `open-items`, order `30` | dot-only new indicator; the count lives in the page title |
+| In-session raise card | `conversation.chat.turnTail` (session-scoped Turn tail) | one decision at a time with a pager and a receipt; the live seat for a Turn's plugin-owned items |
+| In-session tool-row card | `tool.call.toolview` keyed `open_items` | durable replay/pointer (receipt for a settled record, pointer for an open one); live fallback only where the host publishes no turn-tail seat |
+| Per-session right-panel digest | right-panel tab registration + keyed body | this-chat and cross-session totals, Needs-you and Waiting-on-the-agent bands, Review hand-off, collapsed History-here disclosure, session-scoped page doorway; no filter row |
+| Review row/detail (page section) | page section, not a separate tab | prose-gate evidence (quote + turn), **It's an item** (promote) / **Not an item** (suppress), sibling-group decisions with per-item results, automatic-closure notice, CAS pending/conflict/failure states, never in Needs you |
+| History + export (page section) | page section over the register store | two halves (You decided / Closed automatically), in-flight band first, one filter band, archive period, Reopen/Delete forever, preview-true deterministic export |
+| **Settings → Open items capture** | `settings.section`, id `open-items`, order `40`, locale `openItems` | three plain-language question rows — `modelNudge` (off), `proseCandidates` (on), `llmExtraction` (off, with deployment availability and the egress statement); CAS via the `settings` endpoint, Host truth, no Save button, no read until mount, refresh on `connection/reset` |
 | Locale namespace `openItems` | `ctx.locale.register` | `en` + `zh` baselines, key-for-key |
 | Plugin stylesheet | `<style data-plugin-css="dsh-open-items">` in a `ctx.effect` | tokens only, 300px-first container queries |
 
-Deferred (V1.1/M5, not in this foundation): team-task actions + the liveness-gate
-redesign, session pip/header chip, workspace context-menu entry, panel evidence
-reveal/`loadThrough`, page kind/age filters, the rest of the keyboard map, the
-runtime-context line. The canonical register is
-[`../../PLAN.md`](../../PLAN.md) §7.
+Deferred (V1.1/M5): team-task actions + the liveness-gate redesign, a session
+pip/header chip, a workspace context-menu entry, panel evidence
+reveal/`loadThrough`, an exposed outcome filter and a cap-archived item lens,
+the rest of the keyboard map, and the runtime-context line. The local feature
+flags that gated the rebuilt surfaces now default **on** and are retained for one
+release cycle as the rollback path (Phase 8 plan §7).
 
 ## The client-bundle contract
 
@@ -44,8 +48,7 @@ platform modules external, inlines everything else, and wraps the result.
 4. requires both `react` and `react/jsx-runtime` (JSX must not be inlined), and
    never inlines a React build;
 5. imports no `node:` builtin (the browser half has none);
-6. stays under the 400 KiB budget (rc2 release: **229.5 KiB** `lib/client.js`,
-   plus the source map) and emits `lib/client.js.map`.
+6. stays under the 400 KiB budget and emits `lib/client.js.map`.
 
 The host half keeps its contract assertions unchanged (exports `apply`/`inject`,
 Cordis external, **no Session-log write path** — see
@@ -65,11 +68,11 @@ tokens only (`--dsw-*`/`--dsh-*`, no literal colours), every `:hover` under
 `@media (hover: hover)`, `font-weight ≤ 500` in feature CSS, role radii from the
 shared scale (R20 content cards/settings-card material, R28 dialogs/panels,
 R12/R8 controls, `corner-shape: round` for full rounds), no neutral
-border + elevation pairing, and no custom replacement of a catalog control. In
-rc2 this is enforced by `scripts/style-audit.mjs` (WP-08) in addition to review; the audit is wired into `verify` and currently reports two findings (the `SendConfirm` duplicate of `RiskConfirmation` and the register resolved-detail hand-rolled `<details>`) that must close before the style gate passes.
-The constraint is a build limitation, **not** a licence to custom-style
-controls: shipped `@deepseek-ai/dsh-client-ui-primitives` remain the first
-choice.
+border + elevation pairing, and no custom replacement of a catalog control. This
+is enforced by `scripts/style-audit.mjs` in addition to review; the strict audit
+is wired into `verify` and reports no findings. The constraint is a build
+limitation, **not** a licence to custom-style controls: the
+`@deepseek-ai/dsh-client-ui-primitives` package remains the first choice.
 
 ## Data and view state
 
@@ -79,13 +82,12 @@ choice.
 - `src/client/data/inbox-store.ts` — one app-scoped snapshot (`hello` + `list`),
   single-flight reads, freshness window, last-good snapshot kept offline.
   Freshness triggers: window focus, `visibilitychange`, `connection/reset`, and
-  the shipped 60 s visible-window poll (K-03). rc2 ships cursor paging and the global-counts honesty note.
-- `src/client/data/register-store.ts` — the Resolved register: paged reads,
-  in-flight band, filters, `earlierRecordsPruned`, export data and delete/reopen
-  writes.
+  the 60 s visible-window poll (K-03), cursor paging and the global-counts honesty note.
+- `src/client/data/register-store.ts` — History: paged reads, in-flight band,
+  filters, `earlierRecordsPruned`, export data and delete/reopen writes.
 - `src/client/data/page-store.ts` — tab, grouping, workspace lens, search,
   selection and list scroll. App-scoped so opening a session and returning
-  restores the reader's place; the `main` page unmounts on navigation. rc2 adds
+  restores the reader's place; the `main` page unmounts on navigation. It also holds
   the session filter.
 - `src/client/data/settle.ts` — the answer write path: routes a reply to a track,
   carries `deliveryId`/`expectedVersion`, requests `confirmedWake` when needed,
@@ -93,6 +95,128 @@ choice.
 - `src/client/derive/inbox-view.ts` — pure section filtering, session and
   workspace grouping, facet counts (including empty workspaces and Ungrouped),
   and the tested counts invariant (one predicate for page/tab/facet counts).
+
+### Phase 2 data foundations (2026-11-16)
+
+The contract-and-data phase added the primitives the surface rewrites consume; Phases 4–7 then
+migrated the surfaces onto them. The dated record:
+
+- `src/client/data/answer-state.ts` — the app-scoped answer state: per-record written version and
+  state, pending attempts, the last observed outcome and the "answered elsewhere" query. It carries
+  no transport and no delivery claim; `answer-signal.ts` stays as its compatibility alias for the
+  Phase 1 surfaces.
+- `src/client/derive/queue.ts` — pure queue derivations: urgency-first order with reasons, grouping
+  projection and its count invariant, showing-X-of-Y facts, and candidate sibling grouping.
+- `src/client/data/handoff.ts` — one handoff shape (section + session/item + register period) so
+  page, card, panel and History hand off through one contract.
+- `src/client/data/copy-contract.ts` — semantic → locale-key bindings for the ratified UX contract;
+  surfaces stop inventing their own wording as they migrate.
+- `src/client/data/flags.ts` — local-only feature flags; each names the phase that may flip it, the
+  phase that must remove it, and its default-flip checklist. They now default on and remain for the
+  rollback window (Phase 8 plan §7).
+- `src/client/data/diagnostics.ts` — bounded, local-only counters (raises, views, answers by
+  outcome, acknowledgements, review, deferral). Nothing leaves the machine.
+- Capability gating: the list read sends whole-population `text`/`sort` only when the local flag is
+  on **and** `hello.capabilities.canSearch`/`canSort` say the Host can serve them; otherwise the
+  shipped request is unchanged and search stays loaded-page-only with honest copy.
+- The wire additions (search/sort, snooze `mode: 'wake'`, bounded batch with per-item outcomes,
+  candidate-expiry reporting, five capability flags) are optional and do not bump the protocol
+  version; an old half degrades truthfully rather than guessing.
+
+### Phase 3 shared UI foundations (2026-11-16)
+
+One render-only component set now exists for every idea the surfaces share, so the page, card and
+panel cannot drift into three implementations again. No surface is migrated to it yet; Phases 4–5
+consume it behind local flags.
+
+- `src/client/ui/components/` — one `QueueRow` (scan projection with mark+words, two-line title,
+  one status chip, `aria-expanded`/`aria-controls`), `GroupHeader`, `QueueHeader`, `FilterBar`,
+  `ReviewRow`, `ItemDetail`, `AnswerForm`, `SnoozeMenu`, `OutcomeNotice`, `StatePanel`, `BulkBar`
+  and `ShortcutSheet`. Components take records, `t` and callbacks only — no `ctx`, no transport.
+- Two token-only stylesheet modules (`queue-styles.ts`, `detail-styles.ts`) exported as strings; the
+  composition root injects them (components never inject their own CSS). Style audit applies.
+- Foundations: a deterministic fixture catalogue (every record shape plus a 15-row/6-session queue
+  set), focus helpers (neighbour choice, restore, no focus on replay), the Phase 0 keyboard map with
+  typing/IME/consumed/repeat/modal guards and platform keycaps, and one polite/assertive
+  announcement channel.
+- Copy comes only from the Phase 2 copy contract through the injected translator; new copy keys are
+  added deliberately in the phase that ships the wording, not inline in a component.
+- Verification: component suites under `tests/client/components/`, plus a repository screenshot
+  harness (`scripts/ui-shots.mjs`) that renders the real components with the host's real theme and
+  primitive CSS in headless Chromium, and an extended static `a11y` audit.
+
+### Phase 5 in-session surfaces (2026-11-16)
+
+The in-session answer moment moved out of the collapsed Tool group and the panel became a digest;
+the seat decision and its alternatives are recorded in
+[ADR 002](contexts/surfaces/adrs/002-turn-tail-raise-seat.md).
+
+- `src/client/ui/card/` — the **raise card** registers at the host's session-scoped
+  `conversation.chat.turnTail` list seat (beneath a Completed Turn's closing prose). It reads that
+  Turn's `open_items` results through the chat package's `useChat` standard hook, associates them by
+  the Turn's own location plus the closing sequence bound, and renders one decision at a time with a
+  pager and a receipt on completion. The **tool row** stays at `tool.call.toolview` as durable replay
+  and pointer; it keeps live controls only when the host build has no turn-tail seat (probe at
+  render), so the two seats can never both own a live control for one record.
+- `answering.ts` is the one write path both seats share: per-item delivery id, inline wake
+  confirmation that alone produces `confirmedWake`, conflict re-read, failure + Retry, dismiss with
+  Undo, and answer-signal publication on any accepted write. `raises.ts` is the pure Turn
+  association/merge; `ask.ts` classifies harness-owned asks and renders the pointer (reveal seam or
+  page fallback); `session.ts` holds the subagent/read-only facts.
+- `src/client/ui/panel/` — the digest: this-chat count and the cross-session total, Needs-you and
+  **Waiting on the agent** bands, a Review hand-off row, a collapsed History-here disclosure, no
+  search and no parallel filter-pill row, a footer handoff that carries the session scope, rows on
+  the shared `QueueRow`, inline answering through the honest write path, harness asks as pointers
+  only, and StatePanel/one-live-region states. Reads stay visibility-gated.
+- No transient raise toast was added: the raise card is the in-conversation signal, so no second
+  claim and no focus change. The card capability fallback (no turn-tail seat → live tool row) is
+  tested at both component and registration level.
+
+### Phase 6 review and deferral (2026-11-16)
+
+- `src/client/ui/page-v2/review.ts` — pure Review projections: sibling nodes and collapse keys (one
+  group per session + turn + detector set, only for 2+ live suggestions, never across sessions),
+  hidden-member ids, auto-advance keys and the automatic-closure reason families. The page renders
+  collapsed groups in both flat and grouped modes; group decisions report per-item results and every
+  member stays individually actionable.
+- **Automatic closures are visible.** `hello.candidateExpiry` (bounded, since-Host-start, absent at
+  zero) renders in Review as "N suggestions closed automatically — not reviewed" with a bounded
+  "why they closed" disclosure and a History doorway; it is never counted as Needs you and never
+  rendered as a fabricated zero. Closures themselves stay ordinary History records with a detector
+  reason; the Host's decay policy and `candidateDecayDays` knob live in `src/host/candidate-decay.ts`
+  and run only inside the existing sweep (activation + hourly), never on a read.
+- **Deferral polish.** Snoozed rows keep their wake label, the Snoozed filter carries a count,
+  wake-now now prefers the Host's explicit `mode:'wake'` when `canSnoozeWake` is advertised (the
+  re-snooze fallback remains for an older half), change/Undo and the `S` horizons stay, and a row
+  states its proven repeated-snooze count when the record carries it (never invented).
+- **Counters.** The page records `review.promoted`/`review.suppressed` and observed answer outcomes;
+  the composition root keeps the deferral-write counters, so each decision is counted exactly once.
+  All counters are local-only.
+
+### Phase 7 History, export and settings (2026-11-16)
+
+- **History** (`src/client/ui/register/` + `src/client/derive/register-view.ts`): the journal renders
+  as **You decided** / **Closed automatically** with the in-flight band first, day groups inside each
+  half, one filter band (period/source/kind/search + session chip), a truthful archive period and
+  header, a visible failed-refresh alert with Retry, paging-preserving refresh, a tab-level notice
+  seat that survives the row leaving, and "Take it back" explained for waiting rows. "Register" is
+  now internal-only: no user-visible string, ARIA label or export HTML uses it.
+- **Export** (`src/client/ui/register/export-dialog.tsx`, `src/client/export/download.ts`,
+  `src/shared/export.ts`): the dialog previews exactly the population it will write (preview and
+  collector read the same union; an empty selection disables Export), archive inclusion is a real
+  union in every period, per-format privacy defaults are stated (excerpts off for CSV/HTML, on for
+  JSONL), the determinism sentence names the export time, and schema 2 adds a plain-language summary
+  to every file while keeping byte-determinism and the versioned header.
+- **Settings** (`src/client/ui/settings/`): three consent questions with defaults and current values
+  in words, a first-class "what leaves this machine" statement for extraction, an honest
+  not-configured state from the new additive `SettingsValue.extractionAvailable` read field (absent
+  on an older Host = no claim), row-attributed save/conflict/load-failure feedback, a re-read on
+  every mount (never at boot), and the "Open items capture" nav name. The host owns the Settings
+  shell, so discoverability is copy-only (a pointer from Review's empty state), with the missing
+  programmatic doorway recorded as a known limit.
+- **Bundle discipline:** the History/export rewrite shipped with 58 orphaned locale keys pruned
+  (after checking dynamically built key families), which kept the client under the 400 KiB budget
+  while the phase added surface.
 
 ## Layout
 
@@ -104,7 +228,7 @@ Container queries on the page root, base rules written for 300px:
 - **wide (≥880px)**: list column + independently scrolling detail column.
 
 The top inset pads by `--dsh-frame-top-clearance`; rc1 used a static 28px resting
-inset and did **not** implement the Plugins-page compact header. **rc2 phase 2A ships** the Plugins-page shell: inline inset
+inset and did **not** implement the Plugins-page compact header. The current shell: inline inset
 `clamp(24px,4vw,48px)` (20px <768), sticky page bar compacting 28px→16px, content
 max 960px, 32px section rhythm, 48px bottom padding (S-01, OD-17). Phase 1 also
 ships the theme typography roles, content-card material, hover/pointer rules and
@@ -113,8 +237,8 @@ the static style audit; the remaining phase 2 (`AnimatedRows`, page
 
 ## Tests
 
-`tests/client/**` with vitest (full release suite: **69 files, 888 passed,
-3 skipped**): page store, derivations + counts invariant,
+`tests/client/**` with vitest (full suite at the Phase 7 gate: **101 files,
+1,607 passed, 3 skipped**): page store, derivations + counts invariant,
 transport envelope/error mapping, every row variant, page loading/empty/offline
 states and the workspace lens, nav badge, register paging/filters/export, card
 and panel suites, and the `en`/`zh` dictionary parity. Component suites are jsdom
@@ -122,23 +246,24 @@ and panel suites, and the `en`/`zh` dictionary parity. Component suites are jsdo
 `@deepseek-ai/dsh-client-ui-primitives` with a local stand-in
 (`tests/client/primitives-mock.tsx`): at runtime the real package is a platform
 module whose published entry imports `clsx`, which this package does not install
-(the precedent plugin solves the same boundary the same way). rc2 ships
-primitive-usage DOM assertions, paging/counts/keyboard/nav-since/empty-scan and
-single-detail suites.
+(the precedent plugin solves the same boundary the same way). The suites cover
+primitive-usage DOM assertions, paging/counts/keyboard/nav-since/empty-scan,
+History/export/settings and single-detail behaviour.
 
 `tsconfig.json` has `DOM`/`DOM.Iterable` lib, `jsx: "react-jsx"` and the
 `src/**/*.tsx` / `tests/**/*.tsx` includes; the host half is unaffected.
 
-## Verification (rc2 `0.1.0-rc.2`)
+## Verification
 
 ```sh
 ./node_modules/.bin/tsc -p tsconfig.json --noEmit
-./node_modules/.bin/vitest run     # 69 files, 888 passed, 3 skipped
-node scripts/build.mjs             # host 227.2 KiB, client 229.5 KiB
-node scripts/smoke.mjs             # 0 session-log writes
-node scripts/style-audit.mjs --strict   # 0/0/0 + written justifications (part of `verify`)
-node scripts/a11y-audit.mjs --strict    # 0 findings (49 browser files)
+./node_modules/.bin/vitest run             # full suite
+node scripts/build.mjs                     # host + client bundles, contract checks
+node scripts/smoke.mjs                     # 0 session-log writes
+node scripts/style-audit.mjs --strict      # 0 findings (part of `verify`)
+node scripts/a11y-audit.mjs --strict       # 0 findings (part of `verify`)
+node scripts/ui-shots.mjs                  # screenshot matrix
 ```
 
-The rendered visual review (S-19) is a required post-release manual sign-off and
-is not claimed passed. The gate record is [`../VERIFY.md`](../VERIFY.md).
+The rendered visual review and the manual browser pass are human sign-offs and
+are not claimed by the commands. The gate record is [`../VERIFY.md`](../VERIFY.md).

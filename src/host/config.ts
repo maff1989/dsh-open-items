@@ -5,7 +5,8 @@
  * in M1, so `storePath` is no longer the store: it is the *legacy* P0 document
  * path, imported once and then renamed aside. Retention knobs are deployment
  * config; their defaults come from the shared `LIMITS` so copy and behaviour
- * agree.
+ * agree. Candidate decay (Phase 6 R3) is newer than the frozen `LIMITS`, so its
+ * default lives beside the policy in `./candidate-decay`.
  * @module dsh-open-items/host/config
  */
 import { join, resolve } from 'node:path'
@@ -13,6 +14,7 @@ import { join, resolve } from 'node:path'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import Schema from '@deepseek-ai/schemastery'
 
+import { DEFAULT_CANDIDATE_DECAY_DAYS } from './candidate-decay'
 import { LIMITS } from '../shared/protocol'
 
 /** Host plugin configuration. */
@@ -34,6 +36,13 @@ export interface Config {
   maxResolvedRecords: number
   /** Unacknowledged deliveries become "no acknowledgement observed" after this many hours. */
   acknowledgementWindowHours: number
+  /**
+   * Days an unreviewed candidate-tier suggestion stays live before the Host
+   * closes it automatically (an ordinary History record with a detector reason,
+   * never a suppressor). `0` disables decay. Runs inside the periodic retention
+   * sweep, never on a read.
+   */
+  candidateDecayDays: number
   /**
    * Minutes between bounded periodic re-scans of the session logs (contract §8:
    * a live driver cannot see a decision closed outside the live path, so the
@@ -72,6 +81,11 @@ export const Config: Schema<Config> = Schema.object({
     .description('Safety cap on stored resolutions; oldest archived rows prune first, never silently.'),
   acknowledgementWindowHours: Schema.number().min(1).max(720).default(LIMITS.acknowledgementWindowHours)
     .description('Hours to wait for session acknowledgement before recording "no acknowledgement observed".'),
+  candidateDecayDays: Schema.number().min(0).max(3650).default(DEFAULT_CANDIDATE_DECAY_DAYS)
+    .description(
+      'Days an unreviewed candidate suggestion stays live before it is closed automatically with a record '
+      + '(0 disables decay; default 14). Runs in the retention sweep, at activation and hourly.',
+    ),
   rescanIntervalMinutes: Schema.number().min(1).max(1440).default(15)
     .description('Minutes between bounded periodic re-scans of session logs (1-1440; after activation).'),
   extractionProvider: Schema.string().default('')

@@ -25,12 +25,11 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 
 import type { OpenItemRecord } from '../../../shared/schema'
-import type { RegisterNotice } from '../../data/register-store'
 import { absoluteLabel, relativeLabel, sessionLabelOf, type PageTranslate, type SessionTitleResolver } from '../../format'
-import { reopenEligibilityOf, registerTimestampOf } from '../../derive/register-view'
+import { filterSourceOf, reopenEligibilityOf, registerTimestampOf } from '../../derive/register-view'
 import { KindChip } from '../kind'
 import { toPlainText } from '../prose-text'
-import { deliveryViewOf } from '../row'
+import { deliveryViewOf } from '../delivery-view'
 import {
   acknowledgementLineOf,
   decisionBodyOf,
@@ -68,10 +67,10 @@ export interface ResolvedDetailProps {
   readonly onDelete?: (itemId: string, expectedVersion: number) => Promise<boolean>
   /** True while the item's reopen request is in flight. */
   readonly busy: boolean
-  readonly notice?: RegisterNotice
-  readonly onDismissNotice?: () => void
   /** Clipboard seam; defaults to `navigator.clipboard` when available. */
   readonly copy?: (text: string) => Promise<boolean>
+  /** Id of this region, so the originating row can `aria-controls` it. */
+  readonly detailId?: string
 }
 
 /** Copy text with the browser clipboard, reporting success honestly. */
@@ -103,7 +102,7 @@ function Fact({ label, children }: { readonly label: string; readonly children: 
  * @returns the detail element.
  */
 export function ResolvedDetail(props: ResolvedDetailProps): ReactNode {
-  const { record, t, now, busy, notice } = props
+  const { record, t, now, busy } = props
   const [copied, setCopied] = useState<'idle' | 'ok' | 'failed'>('idle')
   const [menuOpen, setMenuOpen] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -121,9 +120,16 @@ export function ResolvedDetail(props: ResolvedDetailProps): ReactNode {
   const archived = isCompacted(record) || record.state === 'archived'
   const inFlight = record.state === 'awaiting'
   const history = hasHistory(record) ? historyLinesOf(t, record, now) : []
+  const closedAutomatically = filterSourceOf(record) === 'detector'
   const reopenBlocked = !eligibility.ok
     ? t('register.detail.reopen.blockedApproval')
     : undefined
+  const reopenTitle = reopenBlocked
+    ?? (props.onReopen === undefined
+      ? t('register.detail.reopen.unavailable')
+      : inFlight
+        ? t('register.detail.takeBack.note')
+        : undefined)
 
   const copyDecision = (): void => {
     const copy = props.copy ?? copyToClipboard
@@ -138,6 +144,7 @@ export function ResolvedDetail(props: ResolvedDetailProps): ReactNode {
       aria-label={t('register.detail.aria')}
       data-item-id={record.id}
       data-state={record.state}
+      {...(props.detailId === undefined ? {} : { id: props.detailId })}
     >
       <Button size="sm" variant="ghost" className="dsh-oi-back" onClick={props.onBack}>
         {t('detail.back')}
@@ -174,7 +181,9 @@ export function ResolvedDetail(props: ResolvedDetailProps): ReactNode {
       {inFlight && <p className="dsh-oi-regBanner dsh-oi-regBanner--inFlight">{t('register.detail.inFlightBanner')}</p>}
 
       <div className="dsh-oi-detailSection">
-        <h3 className="dsh-oi-detailLabel">{t('register.detail.decided')}</h3>
+        <h3 className="dsh-oi-detailLabel">
+          {closedAutomatically ? t('register.detail.closedBy') : t('register.detail.decided')}
+        </h3>
         <p className="dsh-oi-regDecisionText">{decision}</p>
         {detectorCode !== undefined && (
           <Fact label={t('register.detail.detector')}>
@@ -218,25 +227,19 @@ export function ResolvedDetail(props: ResolvedDetailProps): ReactNode {
         )}
       </div>
 
-      {notice !== undefined && (
-        <p
-          className={`dsh-oi-regNotice dsh-oi-regNotice--${notice.tone}`}
-          role="status"
-          onClick={props.onDismissNotice}
-        >
-          {noticeText(t, notice)}
-        </p>
-      )}
-
       <div className="dsh-oi-detailActions">
         <Button
           size="sm"
           variant="primary"
           onClick={() => props.onReopen?.(record.id)}
           disabled={busy || reopenBlocked !== undefined || props.onReopen === undefined}
-          title={reopenBlocked ?? (props.onReopen === undefined ? t('register.detail.reopen.unavailable') : undefined)}
+          title={reopenTitle}
         >
-          {busy ? t('register.detail.reopen.busy') : t('register.detail.reopen')}
+          {busy
+            ? t('register.detail.reopen.busy')
+            : inFlight
+              ? t('register.detail.takeBack')
+              : t('register.detail.reopen')}
         </Button>
         <Button size="sm" variant="outline" onClick={copyDecision}>
           {copied === 'ok' ? t('register.detail.copied') : t('register.detail.copy')}
@@ -279,6 +282,7 @@ export function ResolvedDetail(props: ResolvedDetailProps): ReactNode {
           </MenuItemButton>
         </Menu>
       </div>
+      {inFlight && <p className="dsh-oi-detailMeta">{t('register.detail.takeBack.note')}</p>}
       <RiskConfirmation
         open={confirmOpen}
         title={t('register.detail.delete.confirmTitle')}
@@ -330,30 +334,6 @@ function Evidence({ record, t }: { readonly record: OpenItemRecord; readonly t: 
   if (evidence.inboxId !== undefined) parts.push(evidence.inboxId)
   if (parts.length === 0) return <span>{t('register.detail.noEvidence')}</span>
   return <code>{parts.join(' · ')}</code>
-}
-
-/** Localized copy of one store notice. */
-function noticeText(t: PageTranslate, notice: RegisterNotice): string {
-  if (notice.tone === 'ok') {
-    if (notice.code === 'reopened') return t('register.detail.reopen.ok')
-    if (notice.code === 'deleted') return t('register.detail.delete.ok')
-    return t('export.ok', {
-      filename: notice.filename ?? '',
-      size: notice.byteLength === undefined ? '0' : String(Math.max(1, Math.round(notice.byteLength / 1024))),
-    })
-  }
-  switch (notice.code) {
-    case 'reopen-failed':
-      return t('register.detail.reopen.error', { message: notice.message })
-    case 'delete-failed':
-      return t('register.detail.delete.error', { message: notice.message })
-    case 'unavailable':
-      return notice.message === 'delete-unavailable'
-        ? t('register.detail.delete.unavailable')
-        : t('register.detail.reopen.unavailable')
-    case 'export-failed':
-      return t('export.error', { message: notice.message })
-  }
 }
 
 /** Kind label key per kind (typed translator keys). */

@@ -11,9 +11,8 @@ final ladder and acceptance snapshot.** Every row below was run from
 **0.1.0-rc.2** (tag `v0.1.0-rc.2`), DSH runtime **0.2.2-rc.1**, Node
 **v24.22.2**, pnpm **11.9.0**, on Linux.
 
-Gates and their pass/fail definitions live in
-[`../ACCEPTANCE-rc2.md`](../ACCEPTANCE-rc2.md); work packages, decisions, and
-the KEEP/style registers live in [`../PLAN-rc2.md`](../PLAN-rc2.md). The
+Gates and their pass/fail definitions live in [docs/release.md](docs/release.md); work packages and
+decisions are recorded in [CHANGELOG.md](CHANGELOG.md) and the remediation STATUS record. The
 previous P0-era record is retired; this file replaces it.
 
 ## 1. Command ladder
@@ -665,3 +664,127 @@ exact assertions per step.
   measurement (2026-11-15T01:13Z). The corpus is live, so a later run may report
   different file/event totals; item counts are the claim. The numbers in §9 are
   the pre-change snapshot and must not be reused.
+
+## 11. UX-remediation release evidence — 2026-11-16 (worktree `dsh-da05293d-a08d`, unreleased)
+
+This section records the release-gate evidence for the UX remediation (Phases 0–8 of the
+`.plans/ux-remediation` plan). The version constant deliberately stays **`0.1.0-rc.2`**: tagging and
+any version bump are owner actions (§11.9). The record below was produced from this worktree on
+**2026-11-16**, Node **v24.22.2**, Linux; the environment is otherwise the same as §1.
+
+### 11.1 Command ladder (all run from the worktree)
+
+| # | Command | Result |
+|---|---------|--------|
+| 1 | `./node_modules/.bin/tsc -p tsconfig.json --noEmit` | **PASS** — exit 0 |
+| 2 | `node scripts/style-audit.mjs --strict` | **PASS** — 0 findings (1 pre-existing justified) |
+| 3 | `./node_modules/.bin/vitest run` | **PASS** — 101 files, **1,607 passed**, 3 skipped, 0 failed |
+| 4 | `node scripts/a11y-audit.mjs --strict` | **PASS** — 0 findings (96 files scanned) |
+| 5 | `node scripts/build.mjs` | **PASS** — host **327.0 KiB** (contract OK); client **394.3 KiB** / 400 KiB budget |
+| 6 | `node scripts/smoke.mjs` | **PASS** — mounted host bundle on fake storage, raise/list/resolve/dismiss, **0 session-log writes** |
+| 7 | `node scripts/package-check.mjs` | **PASS** — `dsh-open-items@0.1.0-rc.2`, **59 payload files**, 29 pinned peers (no `npm pack` in sandbox) |
+| 8 | `node docs/tools/check-docs.mjs` | **PASS** — 46 documents; sections, headers, links, vocabulary and acceptance criteria OK; **0 broken links** |
+| 9 | `OI_PERF=1 ./node_modules/.bin/vitest run tests/perf` | **PASS** — 2 passed / 1 skipped; fold throughput within the documented budget |
+| 10 | `node scripts/acceptance.mjs` | **PASS** — acceptance suites 14 passed / 1 skipped |
+| 11 | `node scripts/ui-shots.mjs` | **PASS** — **376 / 376** screenshots, no page/console errors, no overflow/clipping, no zero-dimension shots |
+| 12 | two consecutive `node scripts/build.mjs` runs | **PASS — byte-deterministic**: `lib/index.js` and `lib/client.js` sha256 identical across builds |
+
+### 11.2 Screenshot matrix (release evidence)
+
+- **376 shots** = 348 state-matrix shots (13 scenarios × widths 1440/1080/880/640/390/320 × light/dark,
+  with the scenario's own variants) + **28 release-set shots** (7 families × {200 % zoom, RTL} ×
+  light/dark).
+- Families: page triage (default/flat/grouped/empty), page Review (collapsed/expanded + automatic
+  closure notice), History (default/archive/empty), export dialog (default/archive/empty), Settings
+  (default/unavailable/failed), in-session raise card (default/second/receipt), panel
+  (default/empty/offline), plus the component/detail states.
+- **200 % zoom** is rendered as real reflow (halved CSS viewport at device-pixel-ratio 2), covering
+  the narrow layout rules; **RTL** is rendered with `dir="rtl"` applied before mount. The matrix found
+  and this release fixed three real defects: a physical `padding-right` on Settings rows, a
+  `text-align: left` on History rows, and an unmirrored Review disclosure chevron.
+- **Not covered by the matrix:** screen-reader output and browser-zoom UI behaviour; English copy
+  under RTL still shows bidi reordering of numbers/periods (modelled limitation — localised RTL copy
+  is a host concern).
+
+### 11.3 Invariants reviewed as a set
+
+| Invariant | Evidence |
+|---|---|
+| Counts unchanged by filters | `tests/client/counts-invariant.spec.ts` + page/panel/store suites |
+| Recorded is never rendered applied | delivery/claim suites (`tests/client/answer-feedback.spec.tsx`, `tests/client/components/**`, card/panel suites) |
+| A failed write keeps the row | page/card/panel write-failure suites |
+| A settled record offers no control | card/panel/page settled-record suites |
+| One control per harness-owned ask | `tests/client/card/ask` + `RaiseCard.spec.tsx` + panel handoff suites |
+| Replay renders a receipt | card replay/hydration suites (`tests/client/card/OpenItemsCard.spec.tsx`) |
+| Locale parity key-for-key (en/zh) | `tests/client/i18n.spec.ts` |
+| Deterministic export | `tests/export/determinism.spec.ts` (+ golden files) |
+
+### 11.4 Documentation reconciliation (D9 resolved)
+
+- The 12 pre-existing broken links to the absent design packet (`DESIGN.md`, `UI.md`,
+  `OPEN-ITEMS.md`, `research/*`) were **retired**, each replaced with the in-repo authority that now
+  owns the statement (specs, ADRs, `docs/release.md`, `VERIFY.md`, `CHANGELOG.md`); remaining
+  non-link mentions were rewritten. `check-docs` now passes with 0 problems and is part of the
+  `verify` script chain.
+- `README.md` "Using it"/"Limitations", the six context maps, 18 spec preambles, the ubiquitous
+  language (ratified words: Review/History/Waiting on the agent/Not now/Suggestion/Snooze) and the
+  manual a11y checklist were reconciled against the shipped code.
+
+### 11.5 Release fixes made during this phase
+
+- Remediation feature flags now ship **default-on** (they had defaulted off, which would have
+  shipped whole-population search/sort disabled); `ALL_FLAGS_OFF` remains for a rollback build and
+  for tests, and explicit local overrides can turn a surface off. Removal remains scheduled for the
+  next release (their `removeInPhase` phases have passed).
+- User-visible vocabulary finished: "Not now" (action), "Suggestion(s)" instead of "candidate",
+  "History" instead of "register/resolved", and the dead legacy copy keys pruned.
+- Logical-direction CSS for RTL (§11.2).
+
+### 11.6 Dev-profile live check — attempted, not passed in this environment
+
+An isolated profile was composed in the worktree (copy of the `dev` profile template, plugin
+symlinked to this worktree's built tree) and `dsh --profile dev --dump-config` confirmed the
+`open-items` row loads from this build. The GUI itself could not be booted here: this session's
+sandbox does not retain a second server process/listening socket (no listener after boot, empty log),
+and the running `web` profile must not be touched. **Reviewer action:** on the owner machine run
+
+```bash
+dsh --profile dev web --port 3181   # isolated dev profile, never the running web profile
+```
+
+and check the changed surfaces live (page Needs you/Review/History, the in-session raise card after a
+turn that raises an item, panel digest, export dialog, Settings). Record the result in STATUS.md.
+
+### 11.7 Performance
+
+- Hermetic budget gate PASS (`tests/perf/budget.spec.ts`; fold throughput within the documented
+  `docs/perf.md` budget). The 500-live-item page render is exercised by the derivation/queue suites;
+  no full-store scan on render is introduced (decay runs only in the Host sweep, never on read).
+- Bundle: client 394.3 KiB (< 400 KiB), host 327.0 KiB; both builds byte-identical (§11.1 #12).
+
+### 11.8 Human validation gates — OUTSTANDING (not claimed)
+
+The plan's V1 (moderated 5–8 participant usability study, comprehension quiz, task thresholds) and
+the manual assistive-technology half of V2 (screen reader, keyboard-only, 200 % browser zoom,
+reduced motion, RTL sign-off) **cannot be run from this session**: they require consenting
+participants and a human reviewer. The automated parts of V2/V3 are above; the protocol and pass
+thresholds are in `.plans/ux-remediation/PHASE-8-validation-docs-release.md` §V1/V2. Until those are
+run and recorded, this release is **automated-gate-clean but not usability/AT-signed-off**.
+
+**Reviewer decision (2026-11-16):** the owner will run the usability study (V1) and the
+assistive-technology pass (V2) and report the results back; the dev-profile live GUI check (§11.6) is
+part of that reviewer pass. Phase 8 stays *in review* until then. The version stays unreleased
+(`0.1.0-rc.2`, `[Unreleased]`) by the same decision.
+
+### 11.9 Release, rollback and what is deliberately not claimed
+
+- **Version/tag:** unchanged (`0.1.0-rc.2`, unreleased); owner decides the bump/tag. Release notes
+  are drafted in `CHANGELOG.md` under `[Unreleased]`.
+- **Rollback:** the store needs no migration (forward-compatible records); reinstalling
+  `v0.1.0-rc.2` restores the previous behaviour, and a rollback build can pass flag overrides off
+  (`ALL_FLAGS_OFF` semantics). The new surfaces are default-on, so rollback is an install/test-build
+  action, not a runtime toggle.
+- **Not claimed:** the dev-profile GUI pass (§11.6), usability thresholds, screen-reader results,
+  live dogfood on the running install, and any claim that the 23-item candidate backlog clears in
+  two minutes (structural evidence: 24 open candidates in 20 same-session groups; cross-session
+  duplicate summarisation remains deferred).

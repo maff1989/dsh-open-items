@@ -16,6 +16,17 @@
  * - `reduced-motion`   — stylesheet honours prefers-reduced-motion
  * - `focus-visible`    — stylesheet keeps a visible focus indicator
  * - `status-not-colour-only` — status classes are accompanied by text/aria state (heuristic)
+ * - `disclosure-controls` — an element exposing `aria-expanded` must also name the
+ *   controlled region (`aria-controls`), be a native `<details>`/`<summary>`, or
+ *   use the popup-button form (`aria-haspopup`) where the popup role names it
+ * - `radio-group-label` — radio-group option sets must expose a group label/role
+ *   (a `role="radiogroup"` needs `aria-label`/`aria-labelledby`; radio inputs
+ *   need a labelled group in the same module)
+ * - `outcome-live-region` — a hand-built toast/outcome surface
+ *   (`dsh-oi-ux-outcome*`) must be a `role="status"`/`"alert"` or `aria-live`
+ *   region. The `live-region` rule already asserts the surface *exists*; this is
+ *   the targeted per-component check, not a duplicate. Shipped `<Toast>` owns its
+ *   own live-region semantics and is exempt (the class-based rule does not match it).
  *
  * Usage: node scripts/a11y-audit.mjs [--strict] [--json]
  *   --strict exits 1 when a HIGH finding exists (the release gate).
@@ -172,10 +183,36 @@ async function audit() {
   for (const source of sources) {
     if (!/\.tsx$/u.test(source.path)) continue
     const text = source.text
+    /** Line of each radio input, for the per-module radio-group rule. */
+    const radioInputs = []
+    /** How many labelled `role="radiogroup"` containers this module has. */
+    let labelledRadioGroups = 0
 
     for (let index = 0; index < text.length; index += 1) {
       if (text[index] !== '<') continue
       const remainder = text.slice(index, index + 40)
+
+      // --- disclosure controls and radio-group labels (every element) -------
+      if (/^<[A-Za-z]/u.test(remainder)) {
+        const tag = openingTag(text, index)
+        if (tag !== undefined) {
+          if (
+            /\baria-expanded\s*=/u.test(tag.tag)
+            && !/aria-controls|aria-haspopup/u.test(tag.tag)
+            && !/^<(?:details|summary)\b/u.test(tag.tag)
+          ) {
+            finding('disclosure-controls', 'medium', source.path, tag.line,
+              'element exposes aria-expanded but neither aria-controls nor aria-haspopup; name the controlled region or use a native details')
+          }
+          if (/\brole\s*=\s*["']radiogroup["']/u.test(tag.tag)) {
+            if (hasAttribute(tag.tag, ['aria-label', 'aria-labelledby'])) labelledRadioGroups += 1
+            else {
+              finding('radio-group-label', 'medium', source.path, tag.line,
+                'role="radiogroup" has no aria-label/aria-labelledby; the option set is announced without a group name')
+            }
+          }
+        }
+      }
       // --- button accessible name ------------------------------------------
       if (/^<button\b/u.test(remainder)) {
         const tag = openingTag(text, index)
@@ -219,6 +256,9 @@ async function audit() {
       if (/^<(?:input|textarea|select)\b/u.test(remainder)) {
         const tag = openingTag(text, index)
         if (tag === undefined) continue
+        if (/^<input\b/u.test(remainder) && /\btype\s*=\s*["']radio["']/u.test(tag.tag)) {
+          radioInputs.push(tag.line)
+        }
         if (hasAttribute(tag.tag, ['aria-label', 'aria-labelledby', 'id'])) continue
         if (wrappedInLabel(text, index)) continue
         finding('form-label', 'medium', source.path, tag.line,
@@ -232,6 +272,31 @@ async function audit() {
         if (tag === undefined) continue
         if (/\balt\s*=/u.test(tag.tag)) continue
         finding('image-alt', 'high', source.path, tag.line, 'img without alt')
+      }
+    }
+
+    // --- radio group labels (module-scoped) ---------------------------------
+    // A radio input is reachable and labelled through its group; a file that
+    // renders radios without any labelled radiogroup has no group name to
+    // announce. `<label>`-wrapped radios still satisfy `form-label` above, but
+    // the set needs the group role/label.
+    if (radioInputs.length > 0 && labelledRadioGroups === 0) {
+      finding('radio-group-label', 'medium', source.path, radioInputs[0],
+        'radio input has no labelled role="radiogroup" in this module; the option set is announced without a group name')
+    }
+
+    // --- hand-built outcome/toast live region -------------------------------
+    // The shipped Toast primitive owns its own status/alert semantics; only a
+    // class-based hand-built seat is checked here.
+    const outcomeIndex = text.indexOf('dsh-oi-ux-outcome')
+    if (outcomeIndex !== -1) {
+      const announces = /role\s*=\s*\{\s*failed\s*\?\s*["']alert["']\s*:\s*["']status["']\s*\}/u.test(text)
+        || /role\s*=\s*["'](?:status|alert)["']/u.test(text)
+        || /aria-live\s*=/u.test(text)
+      if (!announces) {
+        finding('outcome-live-region', 'medium', source.path,
+          text.slice(0, outcomeIndex).split('\n').length,
+          'hand-built outcome/toast surface is not a role="status"/"alert" or aria-live region')
       }
     }
   }

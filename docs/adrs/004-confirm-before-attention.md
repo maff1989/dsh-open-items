@@ -56,7 +56,7 @@ Split attention into **two evidence tiers**:
 - A candidate lifecycle is part of the product: promote with correction, suppress with a remembered
   exact key, per-turn and per-session bounds, batch-aware supersession, and closure on a later
   user turn.
-- Surfaces need a separate Candidates section and must never count candidates as Needs you.
+- Surfaces need a separate Review section and must never count candidates as Needs you.
 - Retention and the read model must exclude candidates from the attention predicate while keeping
   them visible and counted separately.
 - Inference may never be silently promoted; any future automation that confirms candidates on the

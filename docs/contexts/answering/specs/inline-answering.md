@@ -3,7 +3,7 @@
 **Context(s):** Answering & Delivery (owning); Attention Register; Capture; Surfaces · **Date:** 2026-11-15
 
 > Intent spec. It states what the capability is for and what it must do; it does not describe
-> files, functions or snippets. The design packet and the code own mechanics.
+> files, functions or snippets. The code and the operator documents own the mechanics.
 
 ## Definitions
 
@@ -73,8 +73,10 @@ state the extra conditions this spec uses.
   or a delivery; the only actions are to confirm it into a structural item or to suppress it. See
   Capture's [candidate tier](../../capture/specs/candidate-tier.md) for how a candidate is made and
   [Attention Register's context](../../attention-register/CONTEXT.md) for what changes on confirm.
-- **In-session card** — the answerable card rendered at the item's tool row in the transcript. A
-  post-hoc raise: it hydrates by item id and version and can never own a harness request.
+- **In-session card** — the plugin's in-session seat for a raised item: the turn-tail **raise card**
+  is the live seat, and the **tool-row card** is the durable replay/pointer (with the live fallback
+  only where the host publishes no turn-tail seat). A post-hoc raise: it hydrates by item id and
+  version and can never own a harness request.
 - **Compare-and-set (CAS)** — every write carries the version the user acted on. A mismatch is
   never a lost update: an item transition returns a named conflict refusal with a recovery and the
   surface re-reads the item (only the settings write, outside this context, returns a conflict
@@ -360,6 +362,11 @@ Then  the reply travels as a delivery attempt decided by the answer matrix, neve
 - **Answerability does not require a live request.** An item with no live request — an artifact
   with no card, a candidate once confirmed, an authored decision — is answered on the message
   matrix (record or deliver); only the settle branches require a live request.
+- **A stale item is answerable in place (2026-11-16).** A stale item is still presented as needing
+  the user, so refusing an answer on the surface that lists it is a dead end. It answers on the
+  same matrix as an open item; no separate re-activation step is required. The register keeps
+  counting it as Needs you until an answer or another closure moves it. *(Resolves the open
+  question this spec carried at first publication.)*
 - **The canonical guard order and the CAS are the race policy.** The model, a second tab and a
   double click all lose cleanly at the version check; the loser learns it lost instead of
   overwriting a decision. The order above is the only order, and its position is observable.
@@ -367,6 +374,12 @@ Then  the reply travels as a delivery attempt decided by the answer matrix, neve
   and is the idempotency key across the route, the stored attempt and the transcript source; it is
   reused only for lost-response recovery of an accepted or in-flight attempt, while a retried
   failure is a new attempt with a new id.
+
+- **A fixed plain-language gloss may accompany a claim (2026-11-16).** Where the evidence word alone
+  does not tell the reader what happens next — for example what "recorded" means for an idle session
+  — one fixed gloss may sit beside it, bound through the copy contract and asserted like the claim.
+  The gloss explains the claim; it never upgrades or softens it, and no surface invents its own
+  variant.
 
 ### Deferred Decisions
 
@@ -429,9 +442,6 @@ Then  the reply travels as a delivery attempt decided by the answer matrix, neve
 - Should a recorded answer become deliverable later as a distinct "send the saved answer" action,
   or must the user reopen the item and answer again? *The product owner decides; the durable answer
   payload supports either.*
-- Is a `stale` item answerable in place, or must the register re-activate it first? *The register
-  design says a stale item still counts as needing the user, which argues for answerable; the
-  answerability rule above takes that position and should be confirmed by the register's owner.*
 - Should the page offer the explicit wake when the session state is unknown, or keep the control
   disabled until the state is known? *Surfaces owns the interaction choice; the reply contract
   already supports both because the confirmation flag is explicit.*

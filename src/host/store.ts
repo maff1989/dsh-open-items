@@ -14,7 +14,9 @@
  * - the v3 lifecycle (answer → awaiting → resolve, dismiss, reopen, snooze →
  *   wake, deliveries, acknowledgement);
  * - retention: acknowledgement window, 365 d active→archive, cap pruning,
- *   live-cap archiving.
+ *   live-cap archiving;
+ * - candidate decay (Phase 6 R3): a bounded pass inside `sweep()` closes
+ *   unreviewed suggestions past the configured window with a detector record.
  *
  * Session-log policy: this module never touches a Session log (see
  * `docs/session-log-policy.md`); the store's `history[]` is the audit trail.
@@ -23,14 +25,22 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Domain } from '@deepseek-ai/dsh-storage-domain'
 
 import type { CaptureSink, DerivedItemDraft } from './capture-contract'
+import {
+  CANDIDATE_DECAY_MAX_PER_PASS,
+  CANDIDATE_EXPIRED_UNREVIEWED_CODE,
+  DEFAULT_CANDIDATE_DECAY_DAYS,
+  planCandidateDecay,
+  type CandidateDecayReport,
+} from './candidate-decay'
 import type { RecordAttemptInput } from './delivery-contract'
 import { BACKFILL_META_KEY, INSTALL_META_KEY, SETTINGS_META_KEY, openItemsDomain, type OpenItemsDomain } from './domain'
 import { migrateLegacyStore, type LegacyMigrationReport } from './migration'
-import { planRetention, type RetentionPolicy } from './retention'
+import { DAY_MS, planRetention, type RetentionPolicy } from './retention'
 import {
   DEFAULT_SETTINGS,
   LIMITS,
   type BackfillReportRecord,
+  type CandidateExpiryReport,
   type PromotePatch,
   type SettingsPatch,
   type SettingsRecord,
@@ -223,6 +233,10 @@ export interface StoreLimits {
   readonly maxResolvedRecords: number
   readonly activeResolveDays: number
   readonly acknowledgementWindowHours: number
+  /** Days before an unreviewed candidate is closed automatically; `0` disables the pass. */
+  readonly candidateDecayDays: number
+  /** Per-pass write bound of the candidate decay pass (safety, not a deployment knob). */
+  readonly maxCandidateDecayPerPass: number
 }
 
 /** What {@link OpenItemsStore.open} needs to start. */
@@ -277,6 +291,12 @@ export interface SweepReport {
   readonly archived: number
   readonly liveArchived: number
   readonly pruned: number
+  /**
+   * The bounded candidate decay pass that ran inside this sweep (Phase 6 R3).
+   * Decay runs here, not on reads, so a suggestion closes only at the
+   * activation sweep or on the periodic timer.
+   */
+  readonly candidateDecay: CandidateDecayReport
 }
 
 /**
@@ -338,6 +358,16 @@ export class OpenItemsStore implements CaptureSink {
   private migrationReport: LegacyMigrationReport | undefined
   /** Values served while no settings record has been written. */
   private readonly defaultSettings: SettingsRecord = DEFAULT_SETTINGS
+  /**
+   * W4: suggestions the Host closed without the user asking since this store
+   * opened, why (`code` → count, bounded to `LIMITS.expiryReportMaxReasons`
+   * buckets) and when the last one landed. In-memory by design: the report is a
+   * "since this Host process started" diagnostic, and it is absent (never a
+   * fabricated zero) until the first automatic closure.
+   */
+  private expiryClosed = 0
+  private expiryLastClosedAt: number | undefined
+  private readonly expiryReasons = new Map<string, number>()
 
   private constructor(
     private readonly domain: Domain<OpenItemsDomain>,
@@ -360,6 +390,8 @@ export class OpenItemsStore implements CaptureSink {
       maxResolvedRecords: options.maxResolvedRecords ?? LIMITS.maxResolvedRecords,
       activeResolveDays: options.activeResolveDays ?? LIMITS.activeResolveDays,
       acknowledgementWindowHours: options.acknowledgementWindowHours ?? LIMITS.acknowledgementWindowHours,
+      candidateDecayDays: options.candidateDecayDays ?? DEFAULT_CANDIDATE_DECAY_DAYS,
+      maxCandidateDecayPerPass: options.maxCandidateDecayPerPass ?? CANDIDATE_DECAY_MAX_PER_PASS,
     }
     const clock = options.now ?? Date.now
     const domain = await ctx.storageDomain.open(openItemsDomain)
@@ -586,6 +618,76 @@ export class OpenItemsStore implements CaptureSink {
       if (record.state === 'resolved') resolved += 1
     }
     return { needsYou, candidates, awaiting, snoozed, resolved }
+  }
+
+  /**
+   * Aggregate of suggestions the Host closed without the user asking (W4).
+   *
+   * Every detector closure of a **candidate-tier** record goes through
+   * {@link resolve} or the decay pass: the capture fold's supersede/cap closures
+   * (`user/message:superseded`, `prose-gate:superseded-by-cap`), the replay
+   * reconciliation (`prose-gate:duplicate-of-promoted`), the activation
+   * retirements and the time-based decay (`prose-gate:expired-unreviewed`,
+   * Phase 6 R3). Those are exactly the auto-closed suggestions a surface may
+   * state a count for; a user dismissal or promotion never reaches this report.
+   * The rows themselves stay ordinary `resolved` records with a
+   * `detected-closed` resolution, so History remains the per-record truth.
+   *
+   * Reporting window: since this store opened in the current Host process
+   * (in-memory). `reasons` is sorted most frequent first, code-ascending on a
+   * tie, and at most {@link LIMITS.expiryReportMaxReasons} buckets; the counts
+   * are always the `closed` total even when the breakdown is partial.
+   * @returns the bounded report, or undefined when nothing was auto-closed.
+   */
+  candidateExpiryReport(): CandidateExpiryReport | undefined {
+    if (this.expiryClosed === 0) return undefined
+    const reasons = [...this.expiryReasons.entries()]
+      .map(([code, count]) => ({ code, count }))
+      .sort((left, right) =>
+        right.count - left.count || (left.code < right.code ? -1 : left.code > right.code ? 1 : 0))
+      .slice(0, LIMITS.expiryReportMaxReasons)
+    return {
+      closed: this.expiryClosed,
+      ...(this.expiryLastClosedAt === undefined ? {} : { lastClosedAt: this.expiryLastClosedAt }),
+      reasons,
+    }
+  }
+
+  /**
+   * Record one automatic candidate closure for the W4 report.
+   *
+   * The reason map is bounded: when every bucket is in use, a new code displaces
+   * a least-frequent count-1 bucket, and is dropped when every bucket is hotter
+   * than it. The closure itself is still counted in `closed` either way, so the
+   * total is never lost and the breakdown is documented as partial.
+   * @param code - detector closure code (may be empty for a code-less closure).
+   * @param at - closure time.
+   */
+  private noteCandidateExpiry(code: string, at: number): void {
+    this.expiryClosed += 1
+    this.expiryLastClosedAt = this.expiryLastClosedAt === undefined
+      ? at
+      : Math.max(this.expiryLastClosedAt, at)
+    if (code === '') return
+    const current = this.expiryReasons.get(code)
+    if (current !== undefined) {
+      this.expiryReasons.set(code, current + 1)
+      return
+    }
+    if (this.expiryReasons.size >= LIMITS.expiryReportMaxReasons) {
+      let coldestCode: string | undefined
+      let coldestCount = Number.POSITIVE_INFINITY
+      for (const [candidate, count] of this.expiryReasons) {
+        if (count < coldestCount) {
+          coldestCode = candidate
+          coldestCount = count
+        }
+      }
+      // The newcomer has count 1 and cannot displace a hotter bucket.
+      if (coldestCode === undefined || coldestCount > 1) return
+      this.expiryReasons.delete(coldestCode)
+    }
+    this.expiryReasons.set(code, 1)
   }
 
   /**
@@ -1190,6 +1292,110 @@ export class OpenItemsStore implements CaptureSink {
   }
 
   /**
+   * Run one bounded candidate decay pass (Phase 6 R3).
+   *
+   * Eligibility is the shared {@link planCandidateDecay} policy: candidate-tier
+   * rows in `open`/`stale` whose `firstSeenAt` is at least `candidateDecayDays`
+   * old (`0` disables the pass). The pass closes the oldest first, up to
+   * `maxCandidateDecayPerPass` per pass; the deferred tail is picked up by the
+   * next sweep, so no cursor is needed — a closed row leaves the eligible set.
+   *
+   * Where it runs: inside {@link sweep} only. That gives the two existing call
+   * sites for free — the activation sweep in {@link open} and the plugin's
+   * hourly `SWEEP_INTERVAL_MS` timer (`src/host/index.ts`) — and guarantees a
+   * read never closes a suggestion. There is no new timer.
+   *
+   * Every close is an ordinary detector resolution with
+   * {@link CANDIDATE_EXPIRED_UNREVIEWED_CODE}; the row stays in History and the
+   * W4 aggregate ({@link candidateExpiryReport}) counts it. No suppressor is
+   * written, so the same ask raised later is new evidence and may reopen it.
+   * The plan aggregate is candidate-tier too, so it decays with the prose asks
+   * (Phase 6 does not change what the gate emits).
+   *
+   * Bounded and contained: a per-row failure is logged and skipped rather than
+   * aborting the sweep or the retention work after it.
+   * @param now - sweep timestamp.
+   * @returns what the pass did (eligible, closed, deferred, duration).
+   */
+  private async runCandidateDecay(now: number): Promise<CandidateDecayReport> {
+    const startedAt = Date.now()
+    const windowDays = this.limits.candidateDecayDays
+    const plan = planCandidateDecay(this.all(), {
+      now,
+      candidateDecayDays: windowDays,
+      maxPerPass: this.limits.maxCandidateDecayPerPass,
+    })
+    // The planner already proved the window enabled; recompute the exact cut so
+    // the write re-check uses the same boundary as the plan.
+    const cutoff = now - windowDays * DAY_MS
+    let closed = 0
+    for (const record of plan.expire) {
+      if (await this.expireCandidate(record.id, now, cutoff)) closed += 1
+    }
+    const durationMs = Math.max(0, Date.now() - startedAt)
+    if (closed > 0) {
+      this.log?.warn(
+        `open-items: candidate decay closed ${closed} of ${plan.eligible} eligible suggestion(s)`
+        + ` in ${durationMs}ms (window ${windowDays} day(s))`,
+      )
+    }
+    return {
+      eligible: plan.eligible,
+      closed,
+      deferred: plan.eligible > plan.expire.length,
+      durationMs,
+    }
+  }
+
+  /**
+   * Close one decayed candidate through the standard detector-resolution shape.
+   *
+   * The eligibility decision is re-checked **inside** the compare-and-set
+   * write: a concurrent promotion (structural), suppression/dismissal
+   * (`resolved`), snooze or tombstone between planning and writing wins, so
+   * decay can never resolve a row the user or the lifecycle already moved. The
+   * resolution is exactly what {@link resolve} would record, including the
+   * `observed` acknowledgement evidence kind and the `resolved` history entry.
+   * @param id - candidate to close.
+   * @param now - closure instant.
+   * @param cutoff - oldest allowed `firstSeenAt` (`now - window`).
+   * @returns true when this pass closed the row.
+   */
+  private async expireCandidate(id: OpenItemId, now: number, cutoff: number): Promise<boolean> {
+    const resolution: Resolution = {
+      kind: 'detected-closed',
+      at: now,
+      actor: 'detector',
+      payload: { type: 'detector', code: CANDIDATE_EXPIRED_UNREVIEWED_CODE },
+    }
+    let closed = false
+    try {
+      const written = await this.mutateOrThrow(id, undefined, 'expire', current => {
+        if (current.deletedAt !== undefined) throw new NoChangeError()
+        if (current.tier !== 'candidate') throw new NoChangeError()
+        if (current.state !== 'open' && current.state !== 'stale') throw new NoChangeError()
+        if (current.firstSeenAt > cutoff) throw new NoChangeError()
+        closed = true
+        return resolvedRecord(current, resolution)
+      })
+      if (!closed) return false
+      this.noteResolvedCandidate(written, resolution)
+      return true
+    } catch (error) {
+      if (error instanceof NoChangeError) return false
+      if (error instanceof NotFoundError) {
+        this.items.delete(id)
+        return false
+      }
+      this.log?.warn(
+        `open-items: candidate decay of ${id} failed: ${error instanceof Error ? error.message : String(error)}`,
+      )
+      this.resyncRecord(id)
+      return false
+    }
+  }
+
+  /**
    * Resolve an item directly (detector closure or an evidenced settle).
    *
    * A detector closure records the evidence kind the closing event really
@@ -1203,26 +1409,27 @@ export class OpenItemsStore implements CaptureSink {
   async resolve(id: OpenItemId, expectedVersion: number | undefined, resolution: Resolution): Promise<OpenItemRecord> {
     const record = await this.mutateOrThrow(id, expectedVersion, 'resolve', current => {
       if (current.state === 'resolved') throw new InvalidTransitionError(id, current.state, 'resolve')
-      const acknowledgement: Acknowledgement = resolution.actor === 'detector'
-        ? {
-            state: 'observed',
-            at: resolution.at,
-            evidence: { kind: detectorEvidenceKind(resolutionCode(resolution)) },
-          }
-        : { state: 'none' }
-      return {
-        ...current,
-        state: 'resolved',
-        resolution,
-        acknowledgement,
-        resolvedAt: resolution.at,
-        updatedAt: Math.max(resolution.at, current.updatedAt),
-        version: current.version + 1,
-        history: appendHistory(current.history, resolution.at, 'resolved', resolution.kind),
-      }
+      return resolvedRecord(current, resolution)
     })
+    this.noteResolvedCandidate(record, resolution)
     await this.maybePrune()
     return record
+  }
+
+  /**
+   * Record a detector closure of a candidate for the W4 report.
+   *
+   * Called after the durable write succeeded, from both {@link resolve} and the
+   * decay pass, so every automatically closed suggestion is counted exactly
+   * once; the resolved row itself is the History truth. A user/evidenced
+   * resolution and a structural closure never count.
+   * @param record - the written record.
+   * @param resolution - the resolution it recorded.
+   */
+  private noteResolvedCandidate(record: OpenItemRecord, resolution: Resolution): void {
+    if (resolution.actor === 'detector' && record.tier === 'candidate') {
+      this.noteCandidateExpiry(resolutionCode(resolution), resolution.at)
+    }
   }
 
   /**
@@ -1319,6 +1526,38 @@ export class OpenItemsStore implements CaptureSink {
         version: current.version + 1,
         history: appendHistory(current.history, now, 'snoozed', new Date(until).toISOString()),
       }
+    })
+  }
+
+  /**
+   * Wake one snoozed item now (W2): `snoozed → open`.
+   *
+   * The manual counterpart of {@link wakeDue}: same resulting record (cleared
+   * `snoozedUntil`, `woken` history entry, version bump), but without waiting for
+   * the instant. Waking an item that is already open/stale is **idempotent** —
+   * the record is returned untouched, with no write and no version bump, so a
+   * double-click is not a second change. A stale `expectedVersion` is a
+   * {@link ConflictError} before any write, and an item in any other state
+   * (awaiting/resolved/archived) is an illegal transition, which the route maps
+   * to `conflict` exactly like every other CAS refusal.
+   * @param id - item id.
+   * @param expectedVersion - CAS token from the row the user acted on.
+   * @returns the woken (or already-awake) record.
+   */
+  async wake(id: OpenItemId, expectedVersion: number | undefined): Promise<OpenItemRecord> {
+    const current = this.items.get(id)
+    if (current === undefined) throw new NotFoundError(id)
+    if (expectedVersion !== undefined && current.version !== expectedVersion) {
+      throw new ConflictError(id, expectedVersion, current.version)
+    }
+    if (current.state === 'open' || current.state === 'stale') return current
+    if (current.state !== 'snoozed') throw new InvalidTransitionError(id, current.state, 'wake')
+    const now = this.clock()
+    return this.mutateOrThrow(id, expectedVersion, 'wake', record => {
+      // A concurrent write that changed the state (or re-snoozed) between the
+      // check above and this CAS is refused rather than overwritten.
+      if (record.state !== 'snoozed') throw new InvalidTransitionError(id, record.state, 'wake')
+      return wokenRecord(record, now)
     })
   }
 
@@ -1509,18 +1748,24 @@ export class OpenItemsStore implements CaptureSink {
    * ------------------------------------------------------------------ */
 
   /**
-   * Run one retention sweep: wake due snoozes, then the acknowledgement window,
-   * active→archive and caps.
+   * Run one retention sweep: wake due snoozes, run the bounded candidate decay
+   * pass, then the acknowledgement window, active→archive and caps.
    *
    * The wake belongs here as well as on the read path because the periodic sweep
    * is the only writer that runs without a browser (the plugin's timer): a due
    * snooze must return to the inbox even when nobody reads.
+   *
+   * Candidate decay (Phase 6 R3) runs here **only** — this method is the
+   * activation sweep in {@link open} and the plugin's hourly timer — so a read
+   * never closes a suggestion and no new timer exists. Running it before the
+   * retention plan means the plan sees the final state of every row.
    * @param now - sweep timestamp (defaults to the store clock).
-   * @returns what the sweep did.
+   * @returns what the sweep did, including the bounded decay pass.
    */
   async sweep(now: number = this.clock()): Promise<SweepReport> {
     return this.serialize(async () => {
       this.wakeDue(now)
+      const candidateDecay = await this.runCandidateDecay(now)
       const policy: RetentionPolicy = {
         now,
         activeResolveDays: this.limits.activeResolveDays,
@@ -1591,7 +1836,7 @@ export class OpenItemsStore implements CaptureSink {
       }
       const pruned = await this.pruneRecords(plan.prune)
       if (archived > 0 || pruned > 0 || unacknowledged > 0) this.revisionCounter += 1
-      return { unacknowledged, archived, liveArchived, pruned }
+      return { unacknowledged, archived, liveArchived, pruned, candidateDecay }
     })
   }
 
@@ -2082,6 +2327,39 @@ function replySummary(payload: ReplyPayload): string {
     case 'approval': return payload.outcome
     case 'task-action': return payload.action
     case 'dismiss': return payload.reason ?? 'dismissed'
+  }
+}
+
+/**
+ * Build the record one detector or evidenced resolution settles.
+ *
+ * Shared by {@link OpenItemsStore.resolve} and the candidate decay pass so both
+ * write exactly the same shape: the resolution, the `observed` acknowledgement
+ * evidence derived from the detector code ({@link detectorEvidenceKind}), the
+ * resolved instant, a version bump and the `resolved` history entry. Keeping it
+ * in one place is what makes "every auto-closed suggestion is a History record
+ * with a reason" true by construction rather than by coincidence.
+ * @param current - the record being resolved.
+ * @param resolution - the recorded resolution.
+ * @returns the resolved record (not yet validated/stored).
+ */
+function resolvedRecord(current: OpenItemRecord, resolution: Resolution): OpenItemRecord {
+  const acknowledgement: Acknowledgement = resolution.actor === 'detector'
+    ? {
+        state: 'observed',
+        at: resolution.at,
+        evidence: { kind: detectorEvidenceKind(resolutionCode(resolution)) },
+      }
+    : { state: 'none' }
+  return {
+    ...current,
+    state: 'resolved',
+    resolution,
+    acknowledgement,
+    resolvedAt: resolution.at,
+    updatedAt: Math.max(resolution.at, current.updatedAt),
+    version: current.version + 1,
+    history: appendHistory(current.history, resolution.at, 'resolved', resolution.kind),
   }
 }
 

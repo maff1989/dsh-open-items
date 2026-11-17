@@ -244,13 +244,16 @@ adds only the conditions it uses them under.
 - The specs in this context: [inline-answering.md](specs/inline-answering.md),
   [delivery-and-evidence.md](specs/delivery-and-evidence.md),
   [approval-parity.md](specs/approval-parity.md).
-- The packet sections that own the mechanics: [DESIGN.md](../../../../DESIGN.md) §6 (closing the
-  loop), §5.8 (the in-session card), §6.7 (the card answers by delivery), §7.4.2
-  (acknowledgement); [UI.md](../../../../UI.md) §6 (answering) and §11 (the flows);
-  [OPEN-ITEMS.md](../../../../OPEN-ITEMS.md) OI-03, OI-08, OI-09.
-- The research the design rests on:
-  [research/inline-settle.md](../../../../research/inline-settle.md) (can an ask be settled from
-  outside?) and [research/session-delivery.md](../../../../research/session-delivery.md) (can a
-  reply be delivered into a session?).
+- The mechanics and the measured evidence: the code owns them, with the browser half's write path
+  in [client-foundation.md](../../client-foundation.md) and the delivery/wire facts in
+  [install.md](../../install.md). The decisions are recorded in
+  [ADR 001](adrs/001-three-delivery-tracks.md) (three delivery tracks) and
+  [ADR 002](adrs/002-approvals-through-the-live-card-only.md) (approvals only through the live
+  card); what a surface may claim is stated in
+  [delivery-and-evidence.md](specs/delivery-and-evidence.md).
+- The questions the design rests on — can an ask be settled from outside, and can a reply be
+  delivered into a session? — are answered by the answer matrix in
+  [inline-answering.md](specs/inline-answering.md) and the tracks and evidence in
+  [delivery-and-evidence.md](specs/delivery-and-evidence.md).
 - Glossary terms to know first: reply, settle, deliver, record, delivery track, live ask, allow
   once, fail closed, wake, notice.

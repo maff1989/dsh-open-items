@@ -25,6 +25,7 @@ import { isNeedsYouRecord } from '../../shared/records'
 import { toPlainText } from '../ui/prose-text'
 import type {
   InboxSnapshot,
+  InboxSort,
   OpenItemKind,
   OpenItemRecord,
   SessionInboxRow,
@@ -287,6 +288,94 @@ export function compareItems(left: OpenItemRecord, right: OpenItemRecord): numbe
   return left.id.localeCompare(right.id)
 }
 
+/** Every explicit inbox order, in the wire's own vocabulary. */
+export const INBOX_SORTS: readonly InboxSort[] = ['urgency', 'oldest', 'newest']
+
+/**
+ * Whether an arbitrary value names one of the wire's sorts.
+ * @param value - value to test (a persisted filter, a deep link).
+ * @returns true for `urgency`, `oldest` and `newest`.
+ */
+export function isInboxSort(value: unknown): value is InboxSort {
+  return value === 'urgency' || value === 'oldest' || value === 'newest'
+}
+
+/**
+ * The inbox comparator for one explicit sort, mirroring the Host's documented
+ * total order (`InboxSort` in `src/shared/schema.ts`) exactly, so a client-side
+ * re-sort of a page never disagrees with the Host's paging order.
+ *
+ * Every branch ends in an id tie-break: paging is offset-based, so equal keys
+ * must not swap between pages.
+ * @param left - first record.
+ * @param right - second record.
+ * @param sort - explicit order.
+ * @returns negative when `left` sorts first.
+ */
+export function compareInboxSort(left: OpenItemRecord, right: OpenItemRecord, sort: InboxSort): number {
+  switch (sort) {
+    case 'urgency':
+      return compareItems(left, right)
+    case 'oldest':
+      if (left.firstSeenAt !== right.firstSeenAt) return left.firstSeenAt - right.firstSeenAt
+      return left.id.localeCompare(right.id)
+    case 'newest':
+      if (left.firstSeenAt !== right.firstSeenAt) return right.firstSeenAt - left.firstSeenAt
+      return left.id.localeCompare(right.id)
+  }
+}
+
+/**
+ * Sort one inbox item list by an explicit order.
+ * @param items - records after all narrowing.
+ * @param sort - explicit order (defaults to the shipped urgency order).
+ * @returns a new, totally ordered array.
+ */
+export function sortInboxItems(
+  items: readonly OpenItemRecord[],
+  sort: InboxSort = 'urgency',
+): readonly OpenItemRecord[] {
+  return [...items].sort((left, right) => compareInboxSort(left, right, sort))
+}
+
+/**
+ * Whether one record is inside the reader's new-since window.
+ *
+ * The window is the durable last-visit watermark already used for the nav dot:
+ * first observed at or after it. A watermark of 0 (no visit recorded) means no
+ * record is new — it never means "everything is new".
+ * @param item - durable record.
+ * @param watermark - last-visit marker in epoch ms.
+ * @returns true when the record is new since that marker.
+ */
+export function isNewSince(item: OpenItemRecord, watermark: number): boolean {
+  return watermark > 0 && item.firstSeenAt >= watermark
+}
+
+/**
+ * The new-since view over one item list.
+ * @param items - records to narrow.
+ * @param watermark - last-visit marker in epoch ms.
+ * @returns the records new since the marker, in their original order.
+ */
+export function newSinceItems(
+  items: readonly OpenItemRecord[],
+  watermark: number,
+): readonly OpenItemRecord[] {
+  if (watermark <= 0) return []
+  return items.filter(item => isNewSince(item, watermark))
+}
+
+/**
+ * How many records are new since one watermark.
+ * @param items - records to count.
+ * @param watermark - last-visit marker in epoch ms.
+ * @returns the count (never negative).
+ */
+export function newSinceCount(items: readonly OpenItemRecord[], watermark: number): number {
+  return newSinceItems(items, watermark).length
+}
+
 /** Newest item activity of a non-empty item set. */
 function newestAt(items: readonly OpenItemRecord[]): number {
   let newest = 0
@@ -306,12 +395,15 @@ function sessionsById(snapshot: InboxSnapshot | undefined): ReadonlyMap<string, 
  * @param items - items after all narrowing.
  * @param snapshot - current Host snapshot (session-title fallback).
  * @param resolveSessionTitle - optional live catalogue lookup, read per session.
+ * @param compare - item order inside each group (defaults to triage order, so
+ *   the page's explicit sort can be carried through grouping).
  * @returns session groups, newest activity first.
  */
 export function groupBySession(
   items: readonly OpenItemRecord[],
   snapshot: InboxSnapshot | undefined,
   resolveSessionTitle?: SessionTitleResolver,
+  compare: (left: OpenItemRecord, right: OpenItemRecord) => number = compareItems,
 ): readonly SessionGroupView[] {
   const sessions = sessionsById(snapshot)
   const groups = new Map<string, { title: string | undefined; workspaceKey: string; items: OpenItemRecord[] }>()
@@ -333,7 +425,7 @@ export function groupBySession(
   }
   const views: SessionGroupView[] = []
   for (const [sessionId, group] of groups) {
-    const sorted = [...group.items].sort(compareItems)
+    const sorted = [...group.items].sort(compare)
     views.push({
       sessionId,
       title: group.title,
@@ -364,12 +456,14 @@ interface WorkspaceAccumulator {
  * @param items - items after all narrowing.
  * @param snapshot - current Host snapshot (workspace rows and session titles).
  * @param resolveSessionTitle - optional live catalogue lookup, read per session.
+ * @param compare - item order inside each group (defaults to triage order).
  * @returns workspace groups, newest activity first, Ungrouped last.
  */
 export function groupByWorkspace(
   items: readonly OpenItemRecord[],
   snapshot: InboxSnapshot | undefined,
   resolveSessionTitle?: SessionTitleResolver,
+  compare: (left: OpenItemRecord, right: OpenItemRecord) => number = compareItems,
 ): readonly WorkspaceGroupView[] {
   const rows = snapshot?.workspaces ?? []
   const rowByKey = new Map<string, { row: WorkspaceInboxRow; order: number }>()
@@ -403,8 +497,8 @@ export function groupByWorkspace(
   const sessions = sessionsById(snapshot)
   const views: WorkspaceGroupView[] = []
   for (const accumulator of accumulators.values()) {
-    const sorted = [...accumulator.items].sort(compareItems)
-    const sessionGroups = groupBySession(sorted, snapshot, resolveSessionTitle).map(group => ({
+    const sorted = [...accumulator.items].sort(compare)
+    const sessionGroups = groupBySession(sorted, snapshot, resolveSessionTitle, compare).map(group => ({
       ...group,
       workspaceTitle: accumulator.title,
       title: group.title ?? sessions.get(group.sessionId)?.title,
@@ -455,7 +549,13 @@ export function deriveInboxView(
 ): InboxView {
   const all = snapshot?.items ?? []
   const section = itemsForTab(all, filters.tab)
-  const searched = section.filter(item => matchesSearch(item, filters.search.trim()))
+  // New-since view (D11): the watermark is part of the narrowable window, so it
+  // is applied before facets and the workspace lens. The nav/header counts stay
+  // the Host's global numbers (below) and never change with a filter.
+  const watermark = filters.newSince !== undefined && filters.newSince > 0 ? filters.newSince : 0
+  const newSinceActive = watermark > 0
+  const windowed = newSinceActive ? section.filter(item => isNewSince(item, watermark)) : section
+  const searched = windowed.filter(item => matchesSearch(item, filters.search.trim()))
   // Session narrowing (OD-12): applied before facets so the facet counts and the
   // section total describe the narrowed page, never a hidden superset.
   const scoped = filters.sessionId === undefined
@@ -463,19 +563,24 @@ export function deriveInboxView(
     : searched.filter(item => item.source.sessionId === filters.sessionId)
   const facets = deriveWorkspaceFacets(scoped, snapshot)
   const filtered = scoped.filter(item => matchesWorkspace(item, filters.workspace))
-  const flat = [...filtered].sort(compareItems)
+  const sort = filters.sort ?? 'urgency'
+  const compare = (left: OpenItemRecord, right: OpenItemRecord): number => compareInboxSort(left, right, sort)
+  const flat = sortInboxItems(filtered, sort)
   // FYI belongs to the Needs-you surface only: live severity-3 structural rows,
   // narrowed by the same search/session/workspace filters, never counts.
   const fyi = filters.tab !== 'needs-you'
     ? []
     : all
       .filter(isFyi)
+      .filter(item => !newSinceActive || isNewSince(item, watermark))
       .filter(item => matchesSearch(item, filters.search.trim()))
       .filter(item => filters.sessionId === undefined || item.source.sessionId === filters.sessionId)
       .filter(item => matchesWorkspace(item, filters.workspace))
-      .sort(compareItems)
-  const sessionGroups = groupBySession(flat, snapshot, resolveSessionTitle)
-  const workspaceGroups = filters.groupBy === 'workspace' ? groupByWorkspace(flat, snapshot, resolveSessionTitle) : []
+      .sort(compare)
+  const sessionGroups = groupBySession(flat, snapshot, resolveSessionTitle, compare)
+  const workspaceGroups = filters.groupBy === 'workspace'
+    ? groupByWorkspace(flat, snapshot, resolveSessionTitle, compare)
+    : []
   return {
     tab: filters.tab,
     items: flat,
@@ -495,7 +600,10 @@ export function deriveInboxView(
         },
     awaiting: snapshot?.counts.awaiting ?? 0,
     fyi,
-    narrowed: filters.search.trim() !== '' || filters.workspace !== ALL_WORKSPACES || filters.sessionId !== undefined,
+    narrowed: filters.search.trim() !== ''
+      || filters.workspace !== ALL_WORKSPACES
+      || filters.sessionId !== undefined
+      || newSinceActive,
   }
 }
 

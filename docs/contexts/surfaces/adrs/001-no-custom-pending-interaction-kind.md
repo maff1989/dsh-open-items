@@ -69,3 +69,9 @@ cannot truthfully drive, rather than break Escape-to-stop or lie about the sessi
   the Escape-to-stop side effect measured again; that would be a new ADR, not a quiet extension.
 - Telling the agent about open items stays on the model-facing surfaces — the opt-in nudge and the
   runtime-context line — never a session status publish.
+- **Clarification (2026-11-16):** the non-duplication rule is about *one live request*, not about a
+  durable plugin record. A plugin-owned record may be answerable from the in-session raise card, the
+  per-session panel and the page, provided there is one canonical write path and the surfaces share
+  the answer signal so a settled record never offers a second control. A harness-owned ask is still
+  answered only at its native card; the plugin's surfaces hand off to it. The raise seat is decided
+  in [ADR 002](002-turn-tail-raise-seat.md).

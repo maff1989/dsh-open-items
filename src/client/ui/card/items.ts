@@ -18,6 +18,7 @@ import type {
   Resolution,
   ReplyDescriptor,
 } from '../../../shared/schema'
+import { isAuthoredItem } from '../../../shared/item-origin'
 import type { CardItemView } from './meta'
 import { toPlainText } from '../prose-text'
 
@@ -40,6 +41,14 @@ export interface EffectiveItem {
   readonly sessionId: string
   readonly callId?: string
   readonly reply: ReplyDescriptor
+  /**
+   * True when the record says the item was authored by a caller (the tool or a
+   * human) rather than mirrored from a harness artifact. `undefined` when only
+   * the raise snapshot is readable, so the surface never guesses ownership.
+   */
+  readonly authored?: boolean
+  /** Shipped approval request this record mirrors, when it has one. */
+  readonly approvalId?: string
   /** Present once the record settled (answered / dismissed / superseded / closed). */
   readonly resolution?: Resolution
   /** True when the durable record supplied this view. */
@@ -82,6 +91,8 @@ function fromRecord(record: OpenItemRecord, fallback: CardItemView): EffectiveIt
     sessionId: record.source.sessionId,
     ...(record.source.callId === undefined ? {} : { callId: record.source.callId }),
     reply: record.reply,
+    authored: isAuthoredItem(record),
+    ...(record.source.approvalId === undefined ? {} : { approvalId: record.source.approvalId }),
     ...(record.resolution === undefined ? {} : { resolution: record.resolution }),
     fromRecord: true,
     updatedAt: record.updatedAt,

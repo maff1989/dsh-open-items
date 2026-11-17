@@ -14,6 +14,7 @@ import type {
   CountSummary,
   InboxQuery,
   InboxSnapshot,
+  InboxSort,
   OpenItemRecord,
   Resolution,
   SessionInboxRow,
@@ -149,6 +150,14 @@ function matchesQuery(record: OpenItemRecord, query: InboxQuery, mode: 'inbox' |
     const needle = query.search.trim().toLowerCase()
     if (!searchText(record).includes(needle)) return false
   }
+  // W1 whole-population search. Applied to every stored record before sorting
+  // and paging (the filter runs on the full array, never on a page), so a match
+  // on a row the caller has not loaded is still found. Absent/blank means no
+  // narrowing; the legacy `search` above keeps its own documented field set.
+  if (query.text !== undefined && query.text.trim() !== '') {
+    const needle = query.text.trim().toLowerCase()
+    if (!wholePopulationSearchText(record).includes(needle)) return false
+  }
   return true
 }
 
@@ -158,6 +167,25 @@ function searchText(record: OpenItemRecord): string {
   return [record.title, record.body, resolutionText, record.source.sessionTitle ?? ''].join('\n').toLowerCase()
 }
 
+/**
+ * The text `InboxQuery.text` searches over (W1): the item title and body, the
+ * session title and workspace title snapshots on its source, and the quoted
+ * evidence. Case-insensitive substring match; the resolution text is
+ * deliberately excluded because `text` is the *item* search and the register's
+ * legacy `search` already covers its own resolution field set.
+ * @param record - stored record.
+ * @returns the lower-cased concatenation.
+ */
+function wholePopulationSearchText(record: OpenItemRecord): string {
+  return [
+    record.title,
+    record.body,
+    record.source.sessionTitle ?? '',
+    record.source.workspace?.title ?? '',
+    record.quote ?? '',
+  ].join('\n').toLowerCase()
+}
+
 /** Text of a resolution payload. */
 function payloadText(payload: Resolution['payload'] | undefined): string {
   if (payload === undefined || payload === null || typeof payload !== 'object') return ''
@@ -165,6 +193,11 @@ function payloadText(payload: Resolution['payload'] | undefined): string {
   return [typed['text'], typed['option'], typed['action'], typed['note'], typed['reason'], typed['code']]
     .filter((value): value is string => typeof value === 'string')
     .join(' ')
+}
+
+/** Final total-order tie-break: the item id, ascending (ids are uuidv7). */
+function byId(left: OpenItemRecord, right: OpenItemRecord): number {
+  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0
 }
 
 /**
@@ -180,23 +213,99 @@ function payloadText(payload: Resolution['payload'] | undefined): string {
  * @param right - record.
  * @returns comparator result.
  */
-function compareInbox(left: OpenItemRecord, right: OpenItemRecord): number {
+function compareInboxUrgency(left: OpenItemRecord, right: OpenItemRecord): number {
   if (left.severity !== right.severity) return left.severity - right.severity
   if (left.firstSeenAt !== right.firstSeenAt) return left.firstSeenAt - right.firstSeenAt
-  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0
+  return byId(left, right)
 }
 
 /**
- * Sort the register: newest resolution first, id as a stable tie-break.
+ * Inbox `oldest`: the inbox's own timestamp (`firstSeenAt`) ascending, then id.
  * @param left - record.
  * @param right - record.
  * @returns comparator result.
  */
-function compareRegister(left: OpenItemRecord, right: OpenItemRecord): number {
+function compareInboxOldest(left: OpenItemRecord, right: OpenItemRecord): number {
+  if (left.firstSeenAt !== right.firstSeenAt) return left.firstSeenAt - right.firstSeenAt
+  return byId(left, right)
+}
+
+/**
+ * Inbox `newest`: the inbox's own timestamp (`firstSeenAt`) descending, then id
+ * ascending. The id tie-break stays ascending so the order is still total and
+ * stable across equal timestamps.
+ * @param left - record.
+ * @param right - record.
+ * @returns comparator result.
+ */
+function compareInboxNewest(left: OpenItemRecord, right: OpenItemRecord): number {
+  if (left.firstSeenAt !== right.firstSeenAt) return right.firstSeenAt - left.firstSeenAt
+  return byId(left, right)
+}
+
+/**
+ * Sort the register: newest resolution first, id as a stable tie-break. This is
+ * both the register's shipped default and its `urgency`/`newest` order: a
+ * settled row has no pending urgency, so its own timestamp is the settlement
+ * time (`resolvedAt ?? updatedAt`).
+ * @param left - record.
+ * @param right - record.
+ * @returns comparator result.
+ */
+function compareRegisterNewest(left: OpenItemRecord, right: OpenItemRecord): number {
   const leftAt = sortTimestamp(left)
   const rightAt = sortTimestamp(right)
   if (leftAt !== rightAt) return rightAt - leftAt
-  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0
+  return byId(left, right)
+}
+
+/**
+ * Register `oldest`: the register's own timestamp ascending, then id ascending.
+ * @param left - record.
+ * @param right - record.
+ * @returns comparator result.
+ */
+function compareRegisterOldest(left: OpenItemRecord, right: OpenItemRecord): number {
+  const leftAt = sortTimestamp(left)
+  const rightAt = sortTimestamp(right)
+  if (leftAt !== rightAt) return leftAt - rightAt
+  return byId(left, right)
+}
+
+/**
+ * Pick the inbox comparator for one explicit sort. Absent and `urgency` keep the
+ * shipped triage order, so an old caller is unaffected.
+ * @param sort - requested order (W1).
+ * @returns the total-order comparator.
+ */
+function inboxComparator(sort: InboxSort | undefined): (left: OpenItemRecord, right: OpenItemRecord) => number {
+  switch (sort) {
+    case 'oldest':
+      return compareInboxOldest
+    case 'newest':
+      return compareInboxNewest
+    case undefined:
+    case 'urgency':
+      return compareInboxUrgency
+  }
+}
+
+/**
+ * Pick the register comparator for one explicit sort. Absent keeps the shipped
+ * newest-settlement-first order; `urgency` is the same order because a settled
+ * row has no pending urgency.
+ * @param sort - requested order (W1).
+ * @returns the total-order comparator.
+ */
+function registerComparator(sort: InboxSort | undefined): (left: OpenItemRecord, right: OpenItemRecord) => number {
+  switch (sort) {
+    case 'oldest':
+      return compareRegisterOldest
+    case undefined:
+    case 'urgency':
+    case 'newest':
+      return compareRegisterNewest
+  }
 }
 
 /**
@@ -229,7 +338,10 @@ export function buildSnapshot(
   options: ViewOptions,
 ): InboxSnapshot {
   const { limit, offset } = pageOf(query, LIMITS.listPageDefault)
-  const matching = records.filter(record => matchesQuery(record, query, 'inbox')).sort(compareInbox)
+  // Filter every record, then sort the whole match set, then page it: `text`
+  // must find a match that is not on the loaded page, and the order must be the
+  // documented total order over the matches (W1).
+  const matching = records.filter(record => matchesQuery(record, query, 'inbox')).sort(inboxComparator(query.sort))
   const page = matching.slice(offset, offset + limit)
   const nextOffset = offset + page.length
   return {
@@ -257,7 +369,7 @@ export function buildRegister(
   options: ViewOptions,
 ): RegisterProjection {
   const { limit, offset } = pageOf(query, LIMITS.registerPageDefault)
-  const matching = records.filter(record => matchesQuery(record, query, 'register')).sort(compareRegister)
+  const matching = records.filter(record => matchesQuery(record, query, 'register')).sort(registerComparator(query.sort))
   const page = matching.slice(offset, offset + limit)
   const nextOffset = offset + page.length
   return {

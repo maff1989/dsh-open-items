@@ -1,5 +1,477 @@
 ## [Unreleased]
 
+### UX remediation — Phase 8: validation, docs and release (2026-11-16)
+
+The final remediation phase: every automated release gate is green, the corpus matches shipped
+behaviour, D9 is resolved, and the remaining human gates are listed as outstanding rather than
+claimed.
+
+#### Release gate (evidence in `VERIFY.md` §11)
+
+- Typecheck clean · **101 test files / 1,607 passed**, 3 skipped · style-audit strict 0 ·
+  a11y-audit static 0 · build OK with client **394.3 KiB / 400 KiB** and host 327.0 KiB · builds
+  **byte-identical** across two runs · `package-check` OK (59 payload files, 29 pinned peers) ·
+  `smoke` OK (0 session-log writes) · hermetic perf gate PASS · acceptance suites 14 passed ·
+  `check-docs` **0 problems** (now part of the `verify` chain) · screenshot matrix **376/376**
+  (348 state + 28 release-set 200 % zoom/RTL shots) with no errors, overflow or clipping.
+
+#### Release fixes
+
+- **Feature flags now ship default-on.** They had defaulted off, which would have shipped
+  whole-population search/sort disabled; `ALL_FLAGS_OFF` remains for a rollback build and tests, and
+  explicit local overrides can still turn a surface off. Flag removal remains scheduled for the next
+  release.
+- **Vocabulary finished:** the deferral action ships the ratified **"Not now"**; user copy uses
+  **Suggestion(s)** instead of "candidate" and **History/Closed** instead of "register/resolved"
+  (en+zh); the dead legacy copy keys were pruned.
+- **RTL fixes the matrix found:** logical `padding-inline-end` on Settings rows, `text-align: start`
+  on History rows, and a mirrored Review disclosure chevron.
+
+#### Documentation and D9
+
+- D9 resolved by **retiring** the missing design-packet references (12 broken links across six
+  context maps, plus remaining prose mentions) and pointing each statement at its in-repo authority;
+  `check-docs` passes with 0 problems.
+- `README.md` usage/limitations, the context maps, 18 spec preambles, the ubiquitous language and the
+  manual a11y checklist were reconciled against the shipped code; `docs/release.md` now documents the
+  gate definitions the retired operator documents used to hold.
+
+#### Not claimed / pending reviewer action
+
+- **Usability study (V1) and assistive-technology pass (V2) are outstanding**: they need consenting
+  participants and a human reviewer, so no usability threshold or screen-reader claim is made.
+- **Dev-profile live GUI check was attempted but could not run here**: the isolated profile composed
+  correctly and `--dump-config` confirmed the `open-items` row loads from this build, but this
+  sandbox cannot retain a second server process/listening socket, and the running web profile is not
+  touched. Reviewer commands are recorded in `VERIFY.md` §11.6.
+- Version/tag left unchanged (`0.1.0-rc.2`, unreleased) for the owner to decide; rollback is a store
+  with no migration plus reinstalling the previous release (or a flags-off build).
+
+### UX remediation — Phase 7: History, export and settings (2026-11-16)
+
+Phase 7 of the UX remediation plan: History became the honest two-half journal, export became a
+preview of exactly what it writes, and Settings became three plain-language consent questions.
+
+#### History
+
+- User-facing surface is **History** everywhere (title, ARIA, errors, empty/selection copy); the word
+  "register" remains internal and no user-visible string, ARIA label or export HTML uses it.
+- The journal splits into **You decided** and **Closed automatically** with the in-flight band first
+  and day groups inside each half. The honest header states records/archived/waiting, whether earlier
+  records were pruned, transcript-text records and refresh time.
+- **One filter model:** period (Today / 7 days / 30 days / All time / Archive), source (By you /
+  Automatic / All), kind and search in one band with the session chip. The archive period reads real
+  archive totals and labels rows "archived", never "resolved" and never "0 archived" beside rows. The
+  default-window empty state names its window and offers all-time/archive; true empty exists only for
+  All time; a failed refresh is a visible alert with Retry.
+- Refresh preserves loaded pages and a still-present selection; page-level Refresh now refreshes
+  History too. Reopen/Delete feedback is tab-level, "Take it back" explains its cost on a waiting row,
+  and a raw detector/audit code is always shown beside its plain-language phrase.
+- History's decision headline no longer repeats the closure: the source word states "closed
+  automatically" and the headline states *why* ("session moved on", "goal changed", "expired before
+  you reviewed it").
+
+#### Export
+
+- The dialog previews exactly the population it writes (preview and collector share the filter
+  union); Export is disabled for an empty selection and states included/excluded archived rows and
+  in-flight holds.
+- "Include archived records" is a **real union** of active and archived matches for the same
+  source/kind/session/search in every period (the archive period itself is archive-only). The fixed
+  365-day claim is gone; "re-importable" is gone while no importer ships.
+- One plain-language line per format (CSV one row per closure with limited fields; JSONL full records
+  for tooling; HTML self-contained). Excerpts default **off** for CSV/HTML and are stated next to the
+  summary; JSONL keeps its full-record purpose with an explicit excerpt choice.
+- Determinism is stated exactly ("same records, options and export time"): byte-determinism kept,
+  schema 2 adds a plain-language summary to every file, and the versioned header remains.
+
+#### Settings
+
+- Three plain-language consent questions with one-sentence what-it-does, **default** and **current
+  value in words**, and a first-class **"What leaves this machine"** statement for model-assisted
+  extraction (off → nothing; on → only the last assistant message of the turn that raised a
+  suggestion — never prompts, files or the session name).
+- The settings read now carries an additive optional `extractionAvailable` fact, so an unconfigured
+  deployment shows "Not configured by this deployment" with the switch disabled — while a preference
+  already on stays operable so consent can be withdrawn. An older Host renders neutrally with no
+  configured/not-configured claim.
+- Write feedback names the row ("Saving "…"", "Could not save "…"", "… changed elsewhere"); a failed
+  refresh keeps the last values it read and offers Retry; the page re-reads on every mount and never
+  reads at boot. Only the changing row is disabled; the controller guards one write in flight.
+- The Settings nav entry is renamed **"Open items capture"**, and Review's empty state carries a plain
+  pointer to it. There is no public client seam to open a Settings section programmatically (the host
+  owns the shell), so the pointer is copy, never a dead button — recorded as a known limit.
+
+#### Bundle and verification
+
+- History/export shipped with **58 orphaned locale keys pruned** (after checking dynamically built key
+  families) — client went 399.0 → 392.5 KiB; the settings wave ended at **394.9 KiB / 400 KiB**,
+  host 327.0 KiB.
+- Typecheck clean; 101 test files / **1,607 passed**, 3 skipped · style-audit strict 0 · a11y-audit
+  static 0 findings · docs corpus at its 12 known D9 links.
+- Screenshot harness gained real-component `history` (default/archive/empty), `export`
+  (default/archive/empty) and `settings` (default/unavailable/failed) scenarios; the pre-existing
+  component-level `history` seat was renamed `settled`; the matrix is now **348 shots**, green. The
+  shots caught three real defects fixed before this commit: a wrapped filter bar orphaning Export on
+  its own row, a clipped search placeholder, and automatic rows repeating "closed automatically" in
+  both the source word and the headline.
+
+#### Known limits
+
+- No programmatic doorway from the plugin to a Settings section (host seam); the nav rename plus the
+  Review pointer are the honest discoverability.
+- Only the changing row is disabled while a write is in flight; a click on another row during that
+  save is ignored by the controller guard (no queueing).
+- The page-level Refresh → History integration is covered by the page's own test additions only
+  partially; Phase 8's usability pass exercises the flow end to end.
+- The archive retention window remains a deployment setting; History states what it can prove.
+### UX remediation — Phase 6: review and deferral (2026-11-16)
+
+Phase 6 of the UX remediation plan: the Review queue became cheap to clear, unreviewed suggestions
+now expire with a visible record, and deferral became a promise with visible history.
+
+#### Host — candidate decay
+
+- New Host config `candidateDecayDays` (default **14**, `0` disables; documented in the bundle patch):
+  a candidate-tier item in `open`/`stale` older than the window is closed by the Host's existing
+  sweep (activation + the hourly sweep; never on a read) as an automatic resolution with the reason
+  **expired — not reviewed**. The policy lives in the pure `src/host/candidate-decay.ts`; each pass is
+  bounded (200 closures) and leaves the tail for the next sweep.
+- The closure is an ordinary detector closure: a History record carries the reason, the bounded
+  `hello.candidateExpiry` report counts it (per-process, absent at zero), and **no suppressor is
+  written**, so a later raise or a user reopen can bring the row back. Structural items, tombstones
+  and young candidates are untouched; the migration reason still applies where it is the truth.
+- New `sweep()` report slice `candidateDecay { eligible, closed, deferred, durationMs }`.
+
+#### Page — Review queue
+
+- **Sibling collapse.** Suggestions from the same session, turn and detector set (2+ live members)
+  render as one group with a chevron disclosure, count and the shared why-suggested; singles stay
+  individual. Groups never form across sessions. Group actions: "It's an item" promotes the set in
+  one re-read with per-member kind corrections; "Not an item" is acknowledgement-gated and applies
+  per member (no batch-suppress seam exists). Results are always per item — a partial pass names how
+  many stayed and which rows failed, and refused rows keep their own Retry. Expanded members keep
+  their own quote/kind/actions but not the repeated generic provenance (the header states it once).
+- **Automatic closures are visible.** Review states "N suggestions closed automatically — not
+  reviewed" with a bounded "why they closed" disclosure (expired-before-review, superseded, limit,
+  duplicate, and an honest generic for unknown codes) and a History doorway. It never appears when
+  the Host has no report or nothing closed, and it is never counted as Needs you.
+- **Deferral.** Snoozed rows keep their wake label; the Snoozed filter carries a count; wake-now now
+  prefers the Host's explicit `mode:'wake'` when `canSnoozeWake` is advertised (the re-snooze fallback
+  remains for an older half); change/Undo and the `S` horizons stay; and a row states its proven
+  repeated-snooze count when its own history proves it (never invented).
+- **Counters.** The page records `review.promoted`/`review.suppressed` and observed answer outcomes;
+  the composition root keeps the deferral-write counters, so a decision is counted exactly once. All
+  local-only.
+
+#### Verification
+
+- Typecheck clean; 101 test files / **1,560 passed**, 3 skipped (host decay, review grouping, decay
+  notice, deferral and diagnostics covered) · style-audit strict 0 · a11y-audit static 0 findings ·
+  build OK with the client at **381.3 KiB / 400 KiB** · docs corpus at its 12 known D9 links.
+- Screenshot harness gained `page` Review variants (collapsed sibling group + individual suggestions
+  + automatic-closure notice; expanded group), matrix now **240 shots**, green. The shots caught
+  three real defects fixed before this commit: no disclosure affordance on the group header, the
+  group's generic provenance repeated on every member, and the decay window falling into the generic
+  reason sentence instead of "expired before review".
+
+#### Known limits
+
+- **Cross-session duplicate summarisation remains deferred.** Measured on the live store: 24 open
+  candidates in 20 same-session groups; the five-ask turn collapses to one row, but the nine
+  `Plan left unfinished` aggregates live in different sessions and therefore stay individual. All
+  were ~2 days old at review, so the 14-day decay does not clear this backlog today — collapse and
+  bulk review are the levers, decay is the safety net (and the spec deliberately keeps the aggregate
+  emission rules unchanged).
+- Group suppress performs one write per member (the candidate action seam has no batch suppress);
+  group promote is batched.
+- The Review empty state has no Settings doorway yet (the page injected face has no settings-nav
+  seam); Phase 7 owns Settings discoverability.
+- No live dev-profile dogfood of the "clear the backlog under 2 minutes" target yet; Phase 8 owns the
+  usability measurement.
+### UX remediation — Phase 5: in-session answer loop (2026-11-16)
+
+Phase 5 of the UX remediation plan: the answer moment moved out of the collapsed Tool group, the
+tool row became durable replay, and the per-session panel became a digest. The seat decision and
+its alternatives are recorded in the new ADR 002; ADR 001 and surfaces invariant 7 are clarified so
+"one live request, one answer surface" no longer implies a durable record has no in-session answer.
+
+#### Raise card at the Turn tail
+
+- A live **raise card** registers at the host's session-scoped `conversation.chat.turnTail` list
+  seat, beneath a Completed Turn's closing prose and outside the collapsible Tool group. It reads
+  that Turn's `open_items` results through the chat package's `useChat` standard hook (the Turn's own
+  location plus the closing-sequence bound; seq is a narrowing bound, never the association), merges
+  the raise payload with the hydrated durable record, and renders one decision at a time with a
+  pager ("1 of N") and a receipt on completion.
+- The **tool row** stays registered as the durable replay and pointer: a settled record renders its
+  receipt, an open one a compact pointer, and it keeps live controls only when the host build does
+  not publish the raise seat (probed at render), so two seats can never own a live control for one
+  record.
+- `answering.ts` is one shared write path for both seats: per-item delivery id, inline wake
+  confirmation that alone produces `confirmedWake`, conflict re-read, failure + Retry, dismiss with
+  Undo, and answer-signal publication on every accepted write. `raises.ts` holds the pure Turn
+  association/merge, `ask.ts` classifies harness-owned asks, `session.ts` the subagent/read-only
+  facts.
+- **Harness-owned asks are pointers only.** A live approval/question/plan renders with one action:
+  the question-panel reveal seam is tried first, then the transcript row is scrolled to and
+  flashed, then the pointer falls back to the page's expired path — and the copy says the harness
+  owns the request. The composition root now wires that reveal seam.
+
+#### Panel digest
+
+- The panel is now the session's digest: "N open in this chat · M open across all sessions" (local
+  needs-you predicate; awaiting is its own band), Needs-you and **Waiting on the agent** bands, a
+  **Review** hand-off row, a collapsed **History here** disclosure, and a footer that hands off to
+  the page **carrying the session scope**. The All/Needs-you/Waiting pill row and the header overflow
+  menu are removed; there is no search.
+- Rows use the shared queue row (urgency mark **and** words, title, kind, age) with honest delivery
+  labels from observed evidence — a recorded or unknown answer reads saved/waiting, never applied —
+  and an answered-elsewhere record disarms. Plugin-owned items answer inline through the shared write
+  path; live harness asks render as pointers. History rows stay read-only (their own compact row, not
+  the live queue row). Reads are visibility-gated; one live region; StatePanel states.
+- No transient raise toast was added: the raise card is the in-conversation signal, so there is no
+  second claim and no focus change.
+
+#### Verification
+
+- Typecheck clean; 101 test files / **1,527 passed**, 3 skipped · style-audit strict 0 · a11y-audit
+  static 0 findings · build OK with the client at **363.9 KiB / 400 KiB** · docs corpus at its 12
+  known D9 links.
+- The screenshot harness gained real-component `card` (pager/second/receipt) and `panel`
+  (default/empty/offline) scenarios; the matrix is now **216 shots** and green. The scenarios caught
+  three real panel defects that were fixed before this commit: a cold-offline counts skeleton
+  alongside the error state, a footer CTA that wrapped out of its button at the 296px seat, and an
+  age chip that lost its separation from the why-word at narrow widths.
+
+#### Known limits
+
+- No SnoozeMenu in the panel: the panel store has no deferral write path; Phase 6 owns deferral.
+- The harness-ask reveal seam is best-effort; where no seam exists the pointer opens the page.
+- No live dev-profile install/visual pass yet (Phase 8); the scenario harness and suites are the
+  visual gate for now.
+### UX remediation — Phase 4: page triage (2026-11-16)
+
+Phase 4 of the UX remediation plan: the global page is now a flat, urgency-first triage queue built
+from the Phase 3 components, and the legacy page it replaces is removed. No other surface changed.
+
+#### The new page
+
+- **Flat urgency-first default.** Needs you opens as one queue — blocking first, then severity, then
+  longest waiting — with a row stating why it is where it is. Session and Workspace grouping are
+  optional views; the explicit sort (urgency / longest waiting / newest) still overrides. The
+  grouping axis defaults to none (2026-11-16 D1).
+- **Three sections that match the work.** Needs you / Review / History, with **Snoozed** as a focused
+  filter inside Needs you and the archived lens beside History; FYI stays a collapsed group outside
+  the counts. Review follows the same flat/grouped choice rather than silently keeping session
+  grouping under a "None" label.
+- **One filter band.** Search (scope stated; whole-population wording only when the Host advertises
+  and the local `search.sort` flag is on), filters, grouping and sort live above the list; a
+  "showing X of Y — filtered by …" line appears whenever the list is narrowed.
+- **One closing action after a decision.** A successful answer/dismiss/snooze selects, focuses and
+  scrolls the next row in the current order; the outcome is stated once; a failed write keeps the
+  row, selection and focus with the reason and Retry; the form disarms after success; pending intent
+  is distinct from success.
+- **Bulk triage on Needs you** — selection (hover/focus checkbox), select visible/all, batch
+  dismiss/snooze through the injected seams with per-item outcomes, one aggregated Undo, atomic
+  count announcement. The client transport has no batch method yet, so this is sequential per-item
+  writes rather than the Host's batch endpoint.
+- **States, place, keyboard.** Loading/section-loading/refreshing/offline/error/skew/empty/
+  filtered-empty/paging states through `StatePanel`; page state (section, filters, sort, grouping,
+  selection, scroll) restored across leaving for a session; the Phase 0 keyboard map with the shortcut
+  sheet; one live region; outcome announcements.
+- **History** keeps the register view (Phase 7 renames/splits it); new v2 wording replaces legacy
+  "Show in Resolved" and "nav pill" copy.
+
+#### Removal and framework
+
+- The legacy page (`page.tsx`, `row.tsx`, `detail.tsx`, `page-router.tsx`) and its four suites are
+  removed; the page's injected face and slot props now live in a neutral `page-contract.ts`, and the
+  one shared helper (`deliveryViewOf`) moved to `delivery-view.ts` for the panel and register.
+- The `page.v2` local flag retired with its fallback (the triage page is the only page); 59 dead
+  legacy page/row/detail CSS rules removed from the plugin stylesheet. Locale keys used only by the
+  old page remain temporarily (Phase 7 cleanup).
+- The screenshot harness gains a `page` scenario (default flat, `grouped`, `empty` variants) that
+  renders the real page over a fixture snapshot and page store: 36 page shots in a **144-shot**
+  matrix, all green with no overflow warnings after fixes (the scenario caught a real bulk-checkbox
+  label bug that crushed the list column, now fixed).
+
+#### Verification
+
+- Typecheck clean; 98 test files / **1,478 passed**, 3 skipped · style-audit strict 0 · a11y-audit
+  static 0 findings · build OK with the client under budget at **357.0 KiB / 400 KiB** (was 420.6
+  once both pages were briefly bundled) · docs corpus at its 12 known D9 links · full screenshot
+  matrix 144/144.
+
+#### Known limits
+
+- The candidate projection suite was deleted with the legacy modules; Phase 3 `ReviewRow` tests keep
+  the row anatomy covered and Phase 6 owns the deeper review-queue coverage.
+- Medium/narrow inline detail in the History register tab is inert under the new page (pre-existing);
+  Phase 7 owns the History layout.
+- No live dev-profile pass yet; the screenshot harness and suite are the visual gate until Phase 8.
+
+### UX remediation — Phase 3: shared UI foundations (2026-11-16)
+
+Phase 3 of the UX remediation plan: one render-only component set, style layer, copy bindings and
+verification harness for every idea the page, card and panel share. No surface is migrated to the
+components yet (the composition root keeps the Phase 1/2 paths behind local flags), so the shipped
+bundle behaves exactly as before.
+
+#### Components (`src/client/ui/components/`)
+
+- `QueueRow` (scan projection: mark **and** words for blocking/urgency, two-line title, one
+  age/status chip, `aria-expanded`/`aria-controls`), `GroupHeader` (real disclosure with counts and
+  the session hand-off), `QueueHeader`, `FilterBar`, `ReviewRow` (quote/why-suggested/kind picker/
+  promote-suppress), `ItemDetail`, `AnswerForm` (one submit path, one pending state, inline wake
+  confirmation; only the explicit confirm produces `confirmedWake`), `SnoozeMenu`, `OutcomeNotice`
+  (one claim per action, status vs alert), `StatePanel` (loading/empty/filtered/offline/error/skew
+  with a read-failed guard), `BulkBar` (atomic count), `ShortcutSheet`.
+- Two token-only stylesheet modules exported as strings (`queue-styles.ts`, `detail-styles.ts`);
+  narrow-width behaviour: the action slot wraps under the row body instead of squeezing it, and a
+  group header gives up its button label/activity time before it can overflow the viewport.
+- Foundations: deterministic fixture catalogue (every record shape + a 15-row/6-session queue set),
+  focus helpers (neighbour, restore, never on replay), the Phase 0 keyboard map with
+  typing/IME/consumed/repeat/modal guards and platform keycaps, and one polite/assertive
+  announcement channel.
+
+#### Verification
+
+- `scripts/ui-shots.mjs` — preview + screenshot harness: esbuild bundles a React preview that renders
+  the **real** components with the host's real theme tokens and primitive CSS, drives headless
+  Chromium over CDP, and writes the scenario × width × theme matrix (7 scenarios, 108 screenshots,
+  light/dark, RTL for queue and detail). Fails on page/console errors, missing/zero-size shots and
+  names horizontal-overflow culprits.
+- `scripts/a11y-audit.mjs` gains disclosure/radio-group/outcome-live-region rules; `docs/a11y.md`
+  gains a dated Phase 3 manual checklist. The extended audit also caught a pre-existing legacy card
+  disclosure missing `aria-controls`, now fixed (the answer region stays in the DOM, hidden while
+  collapsed).
+- Typecheck clean; 102 test files / **1,572 passed**, 3 skipped (134 component tests); style-audit
+  strict 0; a11y-audit static 0 findings; build OK (client 310.5 KiB / 400 KiB).
+
+#### Known limits
+
+- The preview harness models the page frame/insets rather than mounting the DSH shell; menu/dialog
+  overlay geometry and fixtures are modelled. Container geometry for the future page column belongs
+  to Phase 4.
+- New copy keys still needed by later phases (standalone "Filters" label, Normal/FYI severity words,
+  bulk-bar labels) are recorded in the phase notes rather than added inline.
+
+### UX remediation — Phase 2: contracts and data foundations (2026-11-16)
+
+Phase 2 of the UX remediation plan: the wire, store and client data layer can now express the
+target UX, behind local flags that are all off. No visible surface behaviour changes until Phase 3/4
+consume the primitives.
+
+#### Wire contract (additive, optional, protocol version unchanged)
+
+- `InboxQuery.text` — whole-population search over title, body, session title, workspace title and
+  quoted evidence, applied **before** sort and paging; counts unaffected. The legacy `search` field
+  keeps its documented meaning.
+- `InboxQuery.sort` — `urgency` / `oldest` / `newest`, each a documented total order ending in item
+  id; the register's `urgency`/`newest` are its shipped newest-settlement order.
+- `SnoozeRequest.mode` — `'set'` (default; `until` required) or `'wake'` (returns the item to open
+  immediately; idempotent for a live item; stale token = conflict; `until` ignored).
+- `batch` endpoint — bounded to 50 operations, positional per-item outcomes (`written` + item /
+  `conflict` / `failed` + code/message); a malformed or over-cap request is a top-level
+  `bad-request`, per-item failures never abort the batch and no aggregate success claim exists.
+- `hello.candidateExpiry` — a bounded, in-memory "since this Host started" report of suggestions the
+  Host closed without the user asking (count, last time, reason buckets; absent when nothing closed).
+- Five capability flags — `canSearch`, `canSort`, `canSnoozeWake`, `canBatch`, `hasExpiryReport`.
+  `PROTOCOL_VERSION` deliberately stays 1: every addition is optional with a shipped default, which
+  the durability ADR's bump rule exempts.
+
+#### Client data foundations (no surface consumes them yet)
+
+- One app-scoped answer-state store (version/state per record, pending attempts, last observed
+  outcome, answered-elsewhere) replacing the Phase 1 signal behind the same compatibility alias.
+- Pure queue derivations: urgency-first order with reasons, grouping projection and count
+  invariant, showing-X-of-Y facts, candidate sibling grouping, new-since helpers.
+- One handoff contract; one copy-contract module mapping the ratified vocabulary/claims/actions/
+  states to locale keys; local-only feature flags (all off, each with its flip/removal phase and
+  checklist); a bounded local diagnostics ring.
+- The list read sends `text`/`sort` only when the local flag is on **and** the Host advertises the
+  capability; otherwise the shipped request is unchanged and search stays loaded-page-only.
+
+#### Verification
+
+- Typecheck; 92 test files / 1,438 tests passed, 3 skipped (68 new tests across host, contract and
+  client data); style/a11y audit strict green; build OK (host 319.6 KiB, client 310.5 KiB / 400 KiB).
+
+#### Known limits
+
+- The expiry report is per-Host-process by design; a durable report would need a store `meta` row and
+  a contract change.
+- Flags are off, so the shipped UI still uses the Phase 1 read and search behaviour until Phase 4.
+
+### UX remediation — Phase 1: correctness hotfixes (2026-11-16)
+
+Phase 1 of the UX remediation plan: stop the product claiming, showing or doing something it cannot
+back up, before the surface redesign. No layout redesign; behaviour, honesty, focus and copy only.
+The affected specs were amended with the change (answering, in-session surfaces, inbox page,
+resolved register).
+
+#### In-session card and panel
+
+- **Dismiss is the dismiss action.** The card's Dismiss no longer travels as a reply payload (the
+  reply route always refuses one); it calls the Host's dismiss action, shows a dismissed receipt and
+  offers Undo through the app-scoped toast. When a composition has no dismiss route the control is
+  omitted rather than rendered broken.
+- **Wake honesty.** Card and panel warn before a send that would resume an idle session and send
+  `confirmedWake` only after the explicit confirmation; the Host's "saved, not sent" note is rendered
+  instead of discarded; a recorded or unknown outcome is never labelled "Applied".
+- **Replay never steals focus.** A text editor mounts only after the reader asks for it, so reopening
+  an old conversation no longer moves focus/scroll into a card.
+- **Panel labels come from observed outcomes**: client-settle applied → "Applied"; session-message
+  settled → "Saved — not sent"; settled without an observed outcome → "Waiting on the agent";
+  queued/delivered → "Sent"; failures keep their named reason.
+
+#### Page, rows and register
+
+- **A failed dismiss/snooze keeps the row.** The row, selection and focus stay; the named reason with
+  Retry replaces the success toast. Only a resolved write advances the list.
+- **Auto-advance and focus follow the selection** after an answer; the acted-on row's outcome is
+  stated once (row/detail state + one toast), and the form disarms after success so a double click
+  cannot re-answer.
+- **Snooze states its return**: snoozed rows show "wakes in …", the Snoozed scope carries a count,
+  `S` opens the horizons, and change / wake-now are available (wake-now is expressed as a re-snooze
+  to the next instant until the Host publishes an unsnooze endpoint). Snooze and dismiss both offer
+  Undo.
+- **Stale items are no longer a dead end.** The page explains that the item has gone quiet and offers
+  the session hand-off (in-place answering waits for Host route support; see Known limits).
+- **Delete forever is wired in every layout**, its success/failure notice survives the record
+  leaving the detail, and Reopen/Delete select the neighbouring History row.
+- **Cross-surface invalidation.** One app-scoped answer signal marks the version a write acted on;
+  a card or panel holding that record renders "Answered elsewhere — this item changed." with no
+  answer controls, and the page re-reads once per external write. It carries no delivery claim.
+- **Search honesty.** The filtered-empty copy states that search covers the loaded items; the dead
+  "search all sections" affordance is gone.
+
+#### Accessibility and copy
+
+- Rows expose `aria-expanded`/`aria-controls`; the medium inline detail has an explicit close
+  control; filter-menu accessible names carry the current value; the bulk bar is sticky and
+  announces atomically; routine outcomes use `role=status`, failures `role=alert`; offline disables
+  answer controls with a visible reason; the shortcut hint is platform-aware and lists S/D.
+- Copy corrections: unnatural "waiting … ago" phrasing, the five-sentence candidates empty state,
+  duplicate outcome notices, and dead strings.
+
+#### Verification
+
+- `typecheck`, 86 test files / 1,352 tests, `style-audit --strict` (one pre-existing justified
+  deviation), `a11y-audit --strict` (0 findings), build (client bundle 299.9 KiB / 400 KiB).
+- New negative-first coverage: no recorded-as-applied, no reply-route dismiss, failed write keeps
+  the row, no live control for a settled record, replay mounts no focused editor, wake confirmation
+  is explicit.
+
+#### Known limits (tracked for later phases)
+
+- In-place answering of `stale` items needs the Host reply guard relaxed (Phase 2); until then the
+  page offers the explanation + session hand-off.
+- Wake-now has no dedicated unsnooze endpoint yet (Phase 2); it re-snoozes to the soonest instant.
+- The card derives the wake warning from the record's `reply.requiresConfirm` until the shared plan
+  seam lands (Phases 2/5).
+
 ### Prose-candidate remediation — additive per-item detection (2026-11-14)
 
 Implements the approved remediation in

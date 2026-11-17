@@ -63,7 +63,7 @@ when the model-facing posture or the privacy policy changes. See
 - **Delivery** — the answer matrix, delivery tracks and evidence, live asks and notices belong to
   [Answering & Delivery](../answering/CONTEXT.md). The tool records an answer; it never settles a
   live request or delivers a message.
-- **Rendering and interaction** — the Settings → Open Items page, its controls, copy mechanics,
+- **Rendering and interaction** — the Settings → Open items capture page, its controls, copy mechanics,
   status lines, accessibility and localisation belong to [Surfaces](../surfaces/CONTEXT.md).
 - **Persistence** — the settings record's storage shape, schema version, CAS mechanics and
   migration belong to [Durability & Integrity](../durability/CONTEXT.md).
@@ -259,9 +259,10 @@ adding a fourth action or a fourth preference is a consent decision (see
 ## Reading
 
 Start with [UBIQUITOUS_LANGUAGE.md](../../UBIQUITOUS_LANGUAGE.md) §7 (model-facing vocabulary) and
-§8 (session log), then the two specs in this context. For mechanics and measured evidence, the
-design packet: [DESIGN.md](../../../../DESIGN.md) §4 steps 6–7 (extraction, the tool), §5.5
-(model-facing surfaces), §5.11 (settings), §7.2 (what leaves the machine); [UI.md](../../../../UI.md)
-§14 (the settings page); [OPEN-ITEMS.md](../../../../OPEN-ITEMS.md) D4 and the extraction decision
-(the consent posture). [ARCHITECTURE.md](../../ARCHITECTURE.md) §3 (the evidence ladder) and §4
-principle 7 (never wake, never send, never grant without consent) are the wider frame.
+§8 (session log), then the two specs in this context. For mechanics and measured evidence: the
+code owns them, [install.md](../../install.md) §1 is the deployment configuration, and
+[client-foundation.md](../../client-foundation.md) is the settings surface. The privacy evidence is
+[VERIFY.md](../../../VERIFY.md) §9, and the consent posture is stated in
+[consent-and-egress.md](specs/consent-and-egress.md). [ARCHITECTURE.md](../../ARCHITECTURE.md) §3
+(the evidence ladder) and §4 principle 7 (never wake, never send, never grant without consent) are
+the wider frame.

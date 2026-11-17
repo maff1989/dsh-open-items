@@ -72,7 +72,7 @@ const BANNED = [
 ]
 
 /** Files whose own text may legitimately quote a banned word (the glossary's retired list, and
- * the README, which explains the rule and points at the packet's file names). */
+ * the README, which explains the rule). */
 const ALLOW_BANNED = new Set(['UBIQUITOUS_LANGUAGE.md', 'README.md'])
 
 /** Operator documentation in this folder: it is packet-style by design and not part of the

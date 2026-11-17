@@ -231,6 +231,9 @@ export async function apply(ctx: Context, config: ConfigValues): Promise<void> {
     maxResolvedRecords: config.maxResolvedRecords,
     activeResolveDays: config.activeResolveDays,
     acknowledgementWindowHours: config.acknowledgementWindowHours,
+    // Phase 6 R3: the activation sweep inside `OpenItemsStore.open` runs the
+    // bounded candidate decay pass; the hourly sweep below runs it again.
+    candidateDecayDays: config.candidateDecayDays,
     log,
   })
   ctx.effect(() => () => {
@@ -306,6 +309,9 @@ export async function apply(ctx: Context, config: ConfigValues): Promise<void> {
       // The store's sweep wakes due snoozes as well as applying retention, so a
       // deferred item returns to the inbox even while no browser is open (the
       // read path wakes lazily too, for the case where somebody reads first).
+      // It is also the only call site of the candidate decay pass (Phase 6 R3),
+      // so unreviewed suggestions close at activation and on this timer — never
+      // on a read, and without a second timer.
       void service.sweep().catch((error: unknown) => {
         log.warn('open-items: retention sweep failed: %s', error instanceof Error ? error.message : String(error))
       })
@@ -345,7 +351,7 @@ export async function apply(ctx: Context, config: ConfigValues): Promise<void> {
   mountRoute(ctx, service, log, () => {
     captureStatus.cursors = store.cursorCount()
     return captureStatus
-  })
+  }, config.extractionProvider.trim() !== '' && config.extractionModel.trim() !== '')
   mountReplyEngine(ctx, service, log)
   mountCaptureWhenReady(ctx, service, store, log, captureStatus, {
     rescanIntervalMs: config.rescanIntervalMinutes * 60_000,
@@ -593,12 +599,15 @@ function replyEngineOf(ctx: Context): ReplyEngine | undefined {
  * @param ctx - plugin context.
  * @param service - the mounted inbox service.
  * @param log - plugin logger.
+ * @param extractionAvailable - whether the deployment configures an extraction
+ *   provider and model (settings read disclosure only; consent stays separate).
  */
 function mountRoute(
   ctx: Context,
   service: OpenItemsService,
   log: ReturnType<Context['logger']>,
   capture: () => CaptureStatus,
+  extractionAvailable: boolean,
 ): void {
   const mount = (host: ConnectionFetchHost): void => {
     ctx.effect(
@@ -607,6 +616,7 @@ function mountRoute(
           service,
           engine: () => replyEngineOf(ctx),
           capture,
+          extractionAvailable,
           log,
         }))
         return () => {

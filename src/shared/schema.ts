@@ -316,6 +316,28 @@ export interface CardMeta {
 
 export type ListStatusFilter = 'open' | 'awaiting' | 'resolved' | 'archived' | 'all'
 
+/**
+ * Explicit ordering of a `list`/`register` page (W1).
+ *
+ * Every comparator is a **total** order: the paging cursor is an offset, so two
+ * records with equal keys must never swap between pages or a row could be
+ * skipped or repeated. Every sort below therefore ends in `id` ascending (ids
+ * are uuidv7, so that is also creation order).
+ *
+ * - `urgency` — the shipped triage order: severity ascending (1 needs you
+ *   first), then `firstSeenAt` ascending (longest waiting first), then `id`.
+ *   On the register this is its default order, settlement time descending then
+ *   `id` ascending, because a settled row has no pending urgency.
+ * - `oldest` — the read's own timestamp ascending: `firstSeenAt` on the inbox,
+ *   `resolvedAt ?? updatedAt` on the register; then `id`.
+ * - `newest` — the same read timestamp descending; then `id` ascending.
+ *
+ * Absent `sort` keeps each read's shipped default (inbox: `urgency`; register:
+ * newest settlement first), so an old caller is unaffected. Paging across a
+ * `sort` change is not supported: a caller that changes it starts a new read.
+ */
+export type InboxSort = 'urgency' | 'oldest' | 'newest'
+
 /** One page request over the inbox or the register. */
 export interface InboxQuery {
   readonly scope?: { readonly sessionId?: SessionId; readonly workspaceId?: WorkspaceId }
@@ -331,8 +353,33 @@ export interface InboxQuery {
    */
   readonly since?: number
   readonly until?: number
-  /** Substring match over title, resolution text and session title. */
+  /**
+   * Legacy substring match over title, resolution text and session title.
+   *
+   * Kept for existing callers (the register passes it today) and unchanged in
+   * meaning. New callers should use {@link InboxQuery.text}, which is the
+   * whole-population search with the documented field set; the capability flag
+   * `canSearch` says which one the Host can actually serve.
+   */
   readonly search?: string
+  /**
+   * Whole-population free-text search (W1): case-insensitive substring over
+   * title, body, session title (`source.sessionTitle`), workspace title
+   * (`source.workspace.title`) and the quoted evidence (`quote`). The Host
+   * applies it to every stored record before paging, so it can match an item
+   * that is not on the loaded page. Absent/empty means no text narrowing.
+   *
+   * Gated by `capabilities.canSearch`: an older Host ignores the field (it
+   * reads only known keys), so a client must check the flag before claiming a
+   * whole-population result.
+   */
+  readonly text?: string
+  /**
+   * Explicit deterministic ordering (W1), documented on {@link InboxSort}.
+   * Gated by `capabilities.canSort`; an older Host ignores it and serves its
+   * default order.
+   */
+  readonly sort?: InboxSort
   readonly limit?: number
   readonly cursor?: string
 }

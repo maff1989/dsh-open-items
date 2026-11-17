@@ -52,5 +52,5 @@ open. Link the specs' Deferred Decisions where they live.
 
 ## Reading
 
-The specs in this context, the related packet sections, and the glossary terms a reader should
+The specs in this context, the related ADRs, and the glossary terms a reader should
 know first.

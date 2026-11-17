@@ -7,19 +7,23 @@ import { describe, expect, it, vi } from 'vitest'
 
 import {
   ALL_WORKSPACES,
+  DEFAULT_GROUP_BY,
   UNGROUPED_WORKSPACE,
   createPageStore,
+  isNewSinceView,
   sessionGroupKey,
+  sortOf,
   workspaceGroupKey,
 } from '../../src/client/data/page-store'
 
 describe('page store', () => {
-  it('starts on Needs you grouped by session with no narrowing', () => {
+  it('starts on the flat urgency queue (no grouping) with no narrowing', () => {
     const store = createPageStore()
     const state = store.getSnapshot()
+    expect(DEFAULT_GROUP_BY).toBe('none')
     expect(state.filters).toEqual({
       tab: 'needs-you',
-      groupBy: 'session',
+      groupBy: 'none',
       workspace: ALL_WORKSPACES,
       search: '',
     })
@@ -32,6 +36,26 @@ describe('page store', () => {
     expect(store.getSnapshot().filters.workspace).toBe('workspace-1')
     expect(store.getSnapshot().filters.groupBy).toBe('workspace')
     expect(store.getSnapshot().filters.tab).toBe('needs-you')
+  })
+
+  it('round-trips every grouping choice and resets to the flat default', () => {
+    const store = createPageStore()
+    const listener = vi.fn()
+    store.subscribe(listener)
+    store.actions.setGroupBy('workspace')
+    expect(store.getSnapshot().filters.groupBy).toBe('workspace')
+    store.actions.setGroupBy('session')
+    expect(store.getSnapshot().filters.groupBy).toBe('session')
+    // Re-setting the current axis is a no-op, not a publish.
+    store.actions.setGroupBy('session')
+    expect(listener).toHaveBeenCalledTimes(2)
+    store.actions.setGroupBy('none')
+    expect(store.getSnapshot().filters.groupBy).toBe('none')
+    expect(listener).toHaveBeenCalledTimes(3)
+    // A reset returns to the D1 default rather than the reader's last choice.
+    store.actions.setGroupBy('workspace')
+    store.actions.reset()
+    expect(store.getSnapshot().filters.groupBy).toBe(DEFAULT_GROUP_BY)
   })
 
   it('keeps the workspace lens when the section changes but clears the selection', () => {
@@ -108,7 +132,7 @@ describe('page store', () => {
     store.actions.reset()
     expect(store.getSnapshot().filters).toEqual({
       tab: 'needs-you',
-      groupBy: 'session',
+      groupBy: 'none',
       workspace: ALL_WORKSPACES,
       search: '',
     })
@@ -153,5 +177,62 @@ describe('bulk candidate selection', () => {
     store.actions.toggleCandidate('candidate-1')
     store.actions.setTab('needs-you')
     expect(store.getSnapshot().candidateSelection.size).toBe(0)
+  })
+})
+
+describe('sort and new-since filters (Phase 2 C3)', () => {
+  it('keeps the default filter shape unchanged and resolves the default sort', () => {
+    const store = createPageStore()
+    const filters = store.getSnapshot().filters
+    expect(filters).not.toHaveProperty('sort')
+    expect(filters).not.toHaveProperty('newSince')
+    expect(sortOf(filters)).toBe('urgency')
+    expect(isNewSinceView(filters)).toBe(false)
+  })
+
+  it('sets and clears an explicit sort without touching the other filters', () => {
+    const store = createPageStore({ tab: 'candidates', search: 'migration' })
+    const listener = vi.fn()
+    store.subscribe(listener)
+    store.actions.setSort('newest')
+    expect(store.getSnapshot().filters).toMatchObject({ tab: 'candidates', search: 'migration', sort: 'newest' })
+    expect(listener).toHaveBeenCalledTimes(1)
+    // Re-setting the same sort is a no-op.
+    store.actions.setSort('newest')
+    expect(listener).toHaveBeenCalledTimes(1)
+    // Undefined restores the default *without* leaving a `sort: undefined` key.
+    store.actions.setSort(undefined)
+    expect(store.getSnapshot().filters).not.toHaveProperty('sort')
+    expect(listener).toHaveBeenCalledTimes(2)
+  })
+
+  it('turns the new-since view on with a captured watermark and clears the selection', () => {
+    const store = createPageStore()
+    store.actions.select('item-1')
+    store.actions.setNewSince(1_700_000_000_000)
+    expect(store.getSnapshot().filters.newSince).toBe(1_700_000_000_000)
+    expect(store.getSnapshot().selectedId).toBeNull()
+    expect(isNewSinceView(store.getSnapshot().filters)).toBe(true)
+    // A zero/negative watermark is "no visit recorded", not "everything is new".
+    store.actions.setNewSince(0)
+    expect(store.getSnapshot().filters).not.toHaveProperty('newSince')
+    expect(isNewSinceView(store.getSnapshot().filters)).toBe(false)
+  })
+
+  it('accepts both fields from a deep link and keeps them across navigation', () => {
+    const store = createPageStore({ sort: 'oldest', newSince: 500 })
+    store.actions.setTab('candidates')
+    expect(store.getSnapshot().filters).toMatchObject({
+      tab: 'candidates',
+      sort: 'oldest',
+      newSince: 500,
+    })
+    store.actions.reset()
+    expect(store.getSnapshot().filters).toEqual({
+      tab: 'needs-you',
+      groupBy: 'none',
+      workspace: ALL_WORKSPACES,
+      search: '',
+    })
   })
 })

@@ -160,7 +160,8 @@ describe('frozen export artifacts', () => {
   })
 
   it('pins the documented contract constants', () => {
-    expect(EXPORT_SCHEMA_VERSION).toBe(1)
+    // Schema 2 adds the plain-language summary (PHASE-7 H3).
+    expect(EXPORT_SCHEMA_VERSION).toBe(2)
     expect(EXPORT_MIME_TYPES).toEqual({
       csv: 'text/csv;charset=utf-8',
       jsonl: 'application/x-ndjson;charset=utf-8',
@@ -172,5 +173,6 @@ describe('frozen export artifacts', () => {
     expect(JSONL_RECORD_KEYS[1]).toBe('exportSchemaVersion')
     expect(JSONL_RECORD_KEYS[2]).toBe('schemaVersion')
     expect(JSONL_HEADER_KEYS[0]).toBe('type')
+    expect(JSONL_HEADER_KEYS.at(-1)).toBe('summary')
   })
 })

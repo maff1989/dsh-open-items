@@ -46,6 +46,8 @@ export interface RegisterRowProps {
   readonly sessionTitle?: SessionTitleResolver
   /** Detail body rendered inside the row on the medium/narrow layouts. */
   readonly detail?: ReactNode
+  /** Id of the detail region this row expands, for `aria-controls`. */
+  readonly detailId?: string
 }
 
 /** Source glyph; decorative because the word beside it carries the meaning. */
@@ -87,7 +89,7 @@ const KIND_LABEL = {
  * @param props - record, copy, clock, selection and navigation seams.
  * @returns the list item.
  */
-export function RegisterRow({ record, t, now, selected, onSelect, onSessionFilter, openSession, sessionTitle: resolveSessionTitle, detail }: RegisterRowProps): ReactNode {
+export function RegisterRow({ record, t, now, selected, onSelect, onSessionFilter, openSession, sessionTitle: resolveSessionTitle, detail, detailId }: RegisterRowProps): ReactNode {
   const indicator = sourceIndicatorOf(record)
   const detectorCode = detectorCodeLabel(record)
   const sessionTitle = sessionLabelOf(t, record, resolveSessionTitle)
@@ -123,6 +125,8 @@ export function RegisterRow({ record, t, now, selected, onSelect, onSessionFilte
         className="dsh-oi-regSelect"
         aria-label={t('a11y.selectItem', { title: record.title })}
         aria-current={selected ? 'true' : undefined}
+        aria-expanded={selected}
+        {...(selected && detailId !== undefined ? { 'aria-controls': detailId } : {})}
         onClick={(event) => {
           event.stopPropagation()
           onSelect(record.id)

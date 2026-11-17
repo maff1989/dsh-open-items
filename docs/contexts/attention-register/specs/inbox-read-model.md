@@ -4,7 +4,7 @@
 model-facing list through Model Contract's bounds · **Date:** 2026-11-15
 
 > Intent spec. It states what the capability is for and what it must do; it does not describe
-> files, functions or snippets. The design packet and the code own mechanics.
+> files, functions or snippets. The code and the operator documents own the mechanics.
 
 ## Definitions
 
@@ -39,9 +39,10 @@ the terms this spec relies on, with the sense it gives them.
 - **Global counts** — counts over every stored record. Query filters, search, grouping and
   paging never change them; only the last-visit watermark changes "new since last visit".
 - **Last-visit watermark** — the instant of the user's previous visit, supplied with a read. It
-  is not a filter: in the list it feeds only the "new since last visit" count, and in the
+  is not a wire filter: in the list it feeds only the "new since last visit" count, and in the
   register it is the period's lower bound. An item first seen at or after the watermark counts
-  as new.
+  as new. A surface may offer a *new since last visit* view over the same watermark; that view
+  narrows the loaded list, not the read, so the global counts do not move.
 - **Candidate count** — the number of items whose tier is candidate, whose state is `open` or
   `stale`, and which are not tombstones. Candidates are counted separately and never as needs
   you.
@@ -50,19 +51,22 @@ the terms this spec relies on, with the sense it gives them.
 - **Snoozed count** — the number of items in state `snoozed`.
 - **Resolved count** — the number of items in state `resolved`, excluding tombstones.
 - **Session row** — the aggregation of one owning session's items: the session id, its title
-  snapshot, its workspace identity, the time of its latest item activity, and its needs-you and
-  awaiting counts. The owning session is the root session an item belongs to; a subagent
-  roll-up is provenance on the item, never a change of owner.
+  snapshot, its workspace identity, the time of its latest item activity, its needs-you and
+  awaiting counts, and the observed running/archived flags where the Host knows them. The owning
+  session is the root session an item belongs to; a subagent roll-up is provenance on the item,
+  never a change of owner.
 - **Workspace row** — the aggregation of one workspace bucket's needs-you items: the workspace
   id, its title, its display path, the number of needs-you items and the number of sessions that
   own them. The bucket is the workspace id stored on the item, and the Ungrouped bucket is the
   one for items without a workspace identity. The row does not claim whether the workspace still
   exists; a surface resolves that from its own workspace registry.
-- **Grouping** — how a surface arranges the same list: by session (the default) or by workspace.
-  Grouping changes arrangement only; it never changes the population, the counts or the
-  predicate.
-- **Triage order** — the one order of the item list: severity ascending (1 first), then
-  first-seen time ascending (the item that has waited longest first), then item id ascending.
+- **Grouping** — how a surface arranges the same list: none (the default flat urgency queue), by
+  session or by workspace. Grouping changes arrangement only; it never changes the population,
+  the counts or the predicate.
+- **Triage order** — the list read's order: severity ascending (1 first), then first-seen time
+  ascending (the item that has waited longest first), then item id ascending. The page's default
+  flat queue lifts blocking items ahead of that order (D1); the wire order itself does not know
+  about blocking.
 - **Register read** — the resolutions view: the resolved items plus the in-flight answers, newest
   first. It is a different read from the item list and has its own page, total, filters and
   completeness flag.
@@ -127,6 +131,18 @@ the terms this spec relies on, with the sense it gives them.
   the final tie-break; the Ungrouped bucket's placement is a surface arrangement. The register read
   is ordered by resolution time descending, with in-flight rows ordered by their latest update,
   then item id. A surface may arrange groups; it may not re-order the rows inside one.
+- **Whole-population search runs before sorting and paging (2026-11-16).** The optional `text`
+  query searches the item's title, body, the session and workspace title snapshots and the quoted
+  evidence over every stored record, never over a loaded page; a match on a row the caller has not
+  loaded is still found. The legacy `search` field keeps its own per-read meaning and is not
+  redefined by this. Counts are always computed over the whole store, so `text` never moves them.
+  A Host advertises `canSearch`; without it a surface may search only loaded items and must say so.
+- **An explicit sort is a total order (2026-11-16).** The optional `sort` selects `urgency`,
+  `oldest` or `newest`, each with a documented deterministic tie-break ending in item id ascending;
+  the register's `urgency` and `newest` are its default newest-settlement-first order because a
+  settled row has no pending urgency. An absent or unsupported sort keeps the default order. A Host
+  advertises `canSort`; an older Host ignores the field, so the client must not claim
+  an order it did not request successfully.
 - **`since` is a window, not a filter, in the list.** In the item list, `since` affects only
   "new since last visit"; it never removes items from the page. In the register read it is a real
   lower bound on resolution time (using the resolution time, or the update time for an in-flight
@@ -367,9 +383,9 @@ Then  it receives an error envelope with a retryable reason and no items, never 
   needs-you items; whether the facet's zero-count entries come from the read model or from the
   surface's own workspace registry is not decided. The seam is workspace identity: either side
   can read the same ids.
-- **Run and archived state on a session row.** A session row carries the session identity and
-  item counts; whether it also carries the live session's run/archived state, and which side
-  resolves it, is not decided. The seam is the session id the row already carries.
+- **Run and archived state on a session row** — decided 2026-11-16: the row carries both flags as
+  observed session state, and a surface renders them where known. How fresh those flags are
+  between reads remains the freshness contract's business, not a new field.
 - **A durable completeness flag.** Whether the fact that earlier records were pruned survives a
   restart is not decided; the seam is a durable meta row, and the read contract already declares
   the flag. Until decided, the register must not claim completeness it cannot prove.

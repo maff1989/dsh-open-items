@@ -130,7 +130,10 @@ The evidence class of an item's existence, and the gate on whether it may claim 
   declared it. Structural items are answerable as items immediately.
 - **Candidate** — the item was *inferred* by a heuristic. A candidate is never "Needs you"
   and is not answerable as an item until the user confirms it (see *Promote*). Candidates
-  are shown in their own section with their evidence.
+  are shown in their own section with their evidence. *(2026-11-16)* An unreviewed candidate older
+  than the configured window is closed automatically as an **expired suggestion** (*expired — not
+  reviewed*): it becomes an ordinary History record and a bounded report states how many closed, but
+  no suppressor is written, so a later raise can bring it back.
 
 Tier is not state, not severity and not a confidence percentage.
 
@@ -226,7 +229,7 @@ One of six lifecycle states. State answers "what is this item doing right now?",
 |---|---|
 | `open` | Live, waiting on the user. The default. |
 | `snoozed` | Deferred by the user until a stated instant. Wakes back to `open`. |
-| `awaiting` | The user replied; the work has not yet acknowledged it. Waiting on the work, not on the user. |
+| `awaiting` | The user replied; the work has not yet acknowledged it. Waiting on the agent, not on the user. |
 | `stale` | The item's raising context has gone quiet (the session moved on or went cold). Still tracked; still counts as Needs you when severity and tier allow. |
 | `archived` | A live item moved out of the active register by a cap or by decay. Hidden from Needs you; still tracked and listed under Archive. |
 | `resolved` | Terminal outcome. The item is a register entry from then on. |
@@ -580,11 +583,12 @@ and the caller re-reads. Either way one writer wins and the loser is told the tr
 
 **Surface**
 One place the user meets the register. Three surfaces ship plus the settings section: the
-page, the in-session card, the per-session panel, and Settings → Open Items.
+page, the in-session card, the per-session panel, and Settings → Open items capture.
 
 **Inbox**
-The page's primary sections — Needs you, Candidates, Snoozed — where open items are listed
-and answered. "The inbox" is not the durable record; that is the *register*.
+The page's list/detail region — the Needs you, Review and History sections, with Snoozed as a
+filter inside Needs you — where items are listed, answered or reviewed. "The inbox" is not the
+durable record; that is the *register*.
 
 **Page**
 The Open Items page in the left navigation. A cross-session view with one shared
@@ -603,17 +607,26 @@ stale snapshot cheaply; it re-reads, it never patches a snapshot locally.
 The left-navigation entry for the page. The **dot** means "items new since your last
 visit"; it is not a count. The page title carries the count.
 
-**Needs you / Candidates / Snoozed / Resolved**
-The four page sections:
-- *Needs you* — structural items the one Needs-you predicate counts.
-- *Candidates* — inferred items awaiting confirmation.
-- *Snoozed* — items deferred until a stated instant.
-- *Resolved* — the register view: every resolution, in-flight entries first.
+**Needs you / Review / History (2026-11-16)**
+The three page sections:
+- *Needs you* — structural items the one Needs-you predicate counts, in the flat urgency order.
+- *Review* — inferred **suggestions** awaiting confirmation; never counted as Needs you before
+  promotion. The tier is still the *candidate tier* in code and specs; **Candidates** is the retired
+  section word, and *candidate* is not a user word.
+- *History* — the read-only journal of every resolution, in-flight entries first, with an **Archive**
+  period for the archived retention class. **Resolved** is the retired section word (the state word
+  `resolved` remains).
+
+*Snoozed* is a filter inside Needs you, not a section. The archived live-item state has a read-model
+status filter but no surface control yet. The first design had four equal tabs (Needs you,
+Candidates, Snoozed, Resolved); that was retired because two lifecycle states were masquerading as
+daily destinations.
 
 **Grouping / Lens / Facet**
-*Grouping* is how the list is grouped: by Session (default) or by Workspace (the workspace
-*lens*). A *facet* is a filter over a grouping dimension (for example the workspace facet).
-Counts are global; grouping and filters change the list, never the counts.
+*Grouping* is how the list is arranged: no grouping (the default flat urgency queue), by Session or
+by Workspace (the workspace *lens*). A *facet* is a filter over a grouping dimension (for example
+the workspace facet). Counts are global; grouping and filters change the list, never the counts.
+*Lens*, *facet* and *grouping* are corpus words, not UI copy.
 
 **Source (filter)**
 Two different filters share the word. In the inbox, *source* distinguishes authored items from
@@ -624,6 +637,40 @@ say which sense is meant.
 **Triage order**
 The defined ordering inside a group: severity (1 before 2 before 3), then age; sessions and
 workspaces carry their own defined orders. Ordering is deterministic, never incidental.
+
+**Flat urgency order (2026-11-16)**
+The default order of Needs you when no grouping is selected: blocking items first, then severity
+(1 before 2 before 3), then longest waiting, then item id as the final tie-break. It answers "what
+first?" across sessions. Grouping by Session or Workspace, and an explicit sort (urgency / longest
+waiting / newest), are reader choices over the same list; a grouping's internal order is its own
+defined order.
+
+**Waiting on the agent**
+The user-facing phrase for an item in `awaiting`: the user has done their part and the work has not
+yet shown it acted. Never "in flight", "settled" or "applied" in primary copy.
+
+**Suggestion**
+An inferred item shown in Review before the user confirms it. The tier word in code and specs is
+*candidate*; UI copy says **suggestion**, never *candidate*.
+
+**New since last visit**
+The view over the same watermark the nav dot uses: it lists exactly the items first seen since the
+last visit. It is a view, not a filter that changes the global counts.
+
+**Snooze**
+The user-facing label for a deferral action whose consequence is a stated return time (see
+*Snoozed*). The internal action is `snooze`. The contract draft's proposed label *Not now* did not
+land in UI copy; use **Snooze**.
+
+**Wake now**
+The user action that returns a snoozed item to Needs you immediately. It is a re-snooze to the
+earliest accepted instant where the host has no unsnooze endpoint, and the explicit `wake` mode
+where the host advertises it; either way the item returns to `open` on the next read.
+
+**Pending intent**
+A surface state that says a write is in flight ("answering…", "sending…"). It is not a claim and not
+a success; the evidenced outcome replaces it after the read, and it is cleared by the same read. See
+the no-local-patching invariant in the surfaces context.
 
 **Row**
 One item in a list: kind, title, quiet metadata and the answer control. A row is not the
@@ -639,16 +686,23 @@ The secondary pane showing one item's body, evidence, delivery state and actions
 screens show list + detail; narrow screens push the detail.
 
 **In-flight band**
-The top region of the Resolved section listing replies that have left the user but have no
-terminal acknowledgement yet.
+The top region of History (formerly called the Resolved section) listing replies that have left
+the user but have no terminal acknowledgement yet. Its user-facing label is *Waiting on the agent*;
+the band name itself is corpus vocabulary, not UI copy.
 
-**Card**
-The in-session surface attached to the `open_items` tool row: the item as it was raised,
-answerable in place. It hydrates by item id and version; it is a snapshot, not the truth.
+**Card (2026-11-16)**
+Two in-session seats for one raise: the **raise card** at the Turn tail (beneath the closing prose,
+outside the collapsible Tool group) answers plugin-owned items one decision at a time with a pager and
+a receipt; the **tool-row card** is the durable replay/pointer (a receipt for a settled record, a
+pointer for an open one, and the live fallback only when the host does not publish the raise seat).
+Neither seat offers a second live control for one record. A card hydrates by item id and version; the
+raise snapshot is not the truth, the durable record is.
 
 **Panel**
-The per-session right-panel tab: what this conversation still owes the user, split into
-needs you / waiting / resolved here.
+The per-session right-panel **digest**: what this conversation still owes the user — this chat's open
+count and the cross-session total, Needs-you and Waiting on the agent bands, a Review hand-off row, a
+collapsed History-here disclosure and the session-scoped inbox doorway. It is not a smaller page
+(no search, no page filter model), and a live harness ask is a pointer only (2026-11-16).
 
 **Source indicator**
 The glyph-plus-word marker on a register row that says how an entry ended without relying
@@ -670,7 +724,7 @@ card renders current state rather than the snapshot captured at raise time. Not 
 Capture's *hydration* (reading a session's ledger from its log); always qualify the sense.
 
 **Settings section**
-Settings → Open Items: the user's preferences for capture and model-facing behaviour. No
+Settings → Open items capture: the user's preferences for capture and model-facing behaviour. No
 Save button; each change is a compare-and-set write applied immediately.
 
 **Freshness**
@@ -684,7 +738,8 @@ Capture's detection cursor; when the word appears in a surface context it means 
 
 **Last-visit watermark**
 The instant of the user's previous visit to the page. It drives the nav dot and the
-*new since last visit* count, and it is not a list filter.
+*new since last visit* count; a surface may offer a *New since last visit* view over it, which
+narrows the loaded list without changing the global counts.
 
 **Completeness flag**
 The read model's honest note that older archived entries were pruned by the resolved-record
@@ -853,9 +908,10 @@ The register's view of a reply with no terminal acknowledgement: the item is `aw
 the delivery is `settled`/`queued`/`delivered`, and the register shows it in the in-flight
 band. Not the same as "open" and not the same as "answered".
 
-**Waiting on the work**
-The user-facing phrase for `awaiting`: the user has done their part; the work has not yet
-shown it acted.
+**Waiting on the agent**
+The user-facing phrase for `awaiting`, used by every surface; *waiting on the work* is an internal
+synonym in older prose and must not appear in UI copy. The user has done their part; the work has
+not yet shown it acted.
 
 **FYI**
 Severity 3. Never counted as Needs you; hidden from the default sections unless it is a
@@ -890,6 +946,12 @@ The domain has no silent drops: a reply that could not be applied says so.
 | inbox (as the whole system) | Forbidden | **Open Items** / **the register** | The inbox is a surface; the register is the durable memory. |
 | store (for the register) | Forbidden | **register** (domain), **store** (mechanism only) | Keeps the domain memory and its persistence mechanism distinct. |
 | Needs You, Needs-you | Forbidden | **Needs you** | Section copy is sentence case. |
+| register (as a surface name) | Retired | **History** | The durable memory is the register; the user-facing journal is History. |
+| Candidates (section), Resolved (section) | Retired | **Review**, **History** | Two lifecycle states were presented as destinations; the sections are Needs you / Review / History. |
+| candidate (user word) | Not for UI copy | **suggestion** | *Candidate* is the tier in code and specs; the user reads *suggestion*. |
+| awaiting (user word) | Not for UI copy | **Waiting on the agent** | The state is internal; the phrase is user-facing. |
+| in-flight band (user word) | Not for UI copy | **Waiting on the agent** | The band is corpus vocabulary for the same region. |
+| lens, facet | Not for UI copy | **view**, **filter** | Workspace lens/facet are design words; UI copy names the workspace choice, not the mechanism. |
 
 ---
 
@@ -899,10 +961,10 @@ Each context owns the meaning of these terms; other contexts use them, never red
 
 | Context | Terms it owns |
 |---|---|
-| Attention Register | item, open item, live item, item kind, tier, severity, blocking, authored, derived, inferred, item id, dedupe key (authored and artifact-keyed forms), occurrence, suppressor, tombstone, state, resolution, resolution actor, closure, reopen, resolution log, acknowledgement state, archived item state, retention class, prune, retention policy (windows and caps), Needs you, global counts, in flight, waiting on the work |
+| Attention Register | item, open item, live item, item kind, tier, severity, blocking, authored, derived, inferred, item id, dedupe key (authored and artifact-keyed forms), occurrence, suppressor, tombstone, state, resolution, resolution actor, closure, reopen, resolution log, acknowledgement state, archived item state, retention class, prune, retention policy (windows and caps), Needs you, global counts, in flight, Waiting on the agent |
 | Capture | capture, detect, derive, fold, ledger, projection, artifact, artifact family, detector, closing detector, raise, declaration, roll up, candidate gate, prose gate, ask, promote, suppress, correction, todo aggregate, extraction, backfill, rescan, hydration, replay, fork cut, cursor, capture evidence, quote, batch, supersession |
 | Answering & Delivery | reply, reply descriptor, answerable, answer, settle, deliver, record, claim, two-phase delivery, delivery attempt, delivery id, delivery track, delivery state, delivery evidence, failure code, live ask, ask liveness, mirrored item, allow once, approve & retry, fail closed, wake, confirmed wake, steer, answer matrix, notice, idempotency, compare-and-set, acknowledgement evidence kinds |
-| Surfaces | surface, inbox, page, nav row, dot, Needs you / Candidates / Snoozed / Resolved sections, grouping, lens, facet, source filter, triage order, row, session row, workspace row, detail pane, in-flight band, card, card hydration, panel, settings section, read model, snapshot, revision, paging cursor, last-visit watermark, completeness flag, page state, handoff, source indicator, answer-as-delivery, freshness, owner fence, degrade truthfully, export, export time |
+| Surfaces | surface, inbox, page, nav row, dot, Needs you / Review / History sections, Snoozed filter, grouping, lens, facet, source filter, triage order, row, session row, workspace row, detail pane, in-flight band, card, raise card, card hydration, panel, settings section, read model, snapshot, revision, paging cursor, last-visit watermark, completeness flag, page state, handoff, source indicator, answer-as-delivery, freshness, owner fence, degrade truthfully, export, export time |
 | Durability & Integrity | store, record, durable boundary, schema version, migration, retention application (sweep, prune, live-cap application), backfill report, session log, single writer |
 | Model Contract & Consent | `open_items` tool, model-facing surface, nudge, runtime-context line, consent, egress, settings record, opt-in/default-off |
 
@@ -911,8 +973,9 @@ Each context owns the meaning of these terms; other contexts use them, never red
 ## Appendix — Code anchors
 
 The glossary is the meaning; these are the names the code uses for it, so a reader can
-move between documentation and implementation. Names only — see the design packet for
-paths and mechanisms.
+move between documentation and implementation. Names only — see
+[client-foundation.md](client-foundation.md) for the browser-half modules and
+[ARCHITECTURE.md](ARCHITECTURE.md) for the system's shape.
 
 | Term | Code name |
 |---|---|

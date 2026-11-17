@@ -114,11 +114,12 @@
     "build": "node scripts/build.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
-    "verify": "pnpm run typecheck && pnpm run style && pnpm run test && pnpm run build && pnpm run smoke",
+    "verify": "pnpm run typecheck && pnpm run style && pnpm run test && pnpm run docs && pnpm run build && pnpm run smoke",
     "smoke": "node scripts/smoke.mjs",
     "package:check": "node scripts/package-check.mjs",
     "a11y": "node scripts/a11y-audit.mjs",
-    "style": "node scripts/style-audit.mjs --strict"
+    "style": "node scripts/style-audit.mjs --strict",
+    "docs": "node docs/tools/check-docs.mjs"
   },
   "license": "MIT"
 }

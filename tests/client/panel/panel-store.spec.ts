@@ -124,6 +124,23 @@ describe('panel store reads', () => {
     expect(transport.calls.list).toHaveLength(2)
   })
 
+  it('reports the cross-session needs-you probe for the header and footer', async () => {
+    const transport = fakeTransport({
+      helloValue: {
+        protocol: 1,
+        domainVersion: 3,
+        schemaVersion: 3,
+        installId: 'install-1',
+        capabilities: { canSettleClient: true, canHostSettle: true, canDeliver: true, canRegister: true, hasContextLine: false },
+        counts: { needsYou: 7, candidates: 2, awaiting: 1 },
+        earlierRecordsPruned: false,
+      },
+    })
+    const store = createPanelStore(transport, { sessionId: SESSION })
+    await store.refresh()
+    expect(store.getSnapshot().globalOpen).toBe(7)
+  })
+
   it('stops publishing after dispose', async () => {
     const transport = fakeTransport({ items: [toolItem()] })
     const store = createPanelStore(transport, { sessionId: SESSION })

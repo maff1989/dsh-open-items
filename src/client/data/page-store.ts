@@ -6,25 +6,42 @@
  * reader opens a conversation, and the inbox spec requires the reader's filters,
  * grouping and scroll position to come back unchanged. One app-scoped store is
  * created in the plugin's `apply` and injected into the page registration, so
- * navigation away and back is not a reset.
+ * navigation away and back is not a reset. The default grouping is `none`: one
+ * flat urgency-first Needs-you queue (D1), with Session/Workspace as options.
  *
  * Every mutation is a named action over an immutable snapshot; the store holds
  * no data and no transport state (that is `inbox-store.ts`).
  *
  * @module dsh-open-items/client/data/page-store
  */
-import type { OpenItemKind } from '../../shared/schema'
+import type { InboxSort, OpenItemKind } from '../../shared/schema'
 
 /** The four sections of the page. */
 export type InboxTab = 'needs-you' | 'candidates' | 'snoozed' | 'resolved'
 
-/** Grouping axis of the list. */
-export type GroupBy = 'session' | 'workspace'
+/**
+ * Grouping axis of the list.
+ *
+ * `none` is the D1 default: one flat Needs-you queue in the page's urgency order
+ * (blocking, severity, longest waiting), not a container. Session and Workspace
+ * stay reader choices; the store only records the choice.
+ */
+export type GroupBy = 'none' | 'session' | 'workspace'
+
+/** The grouping the page starts with: no grouping, the flat urgency order (D1). */
+export const DEFAULT_GROUP_BY: GroupBy = 'none'
 
 /** Workspace facet sentinel: no workspace narrowing. */
 export const ALL_WORKSPACES = 'all'
 /** Workspace facet sentinel: items whose session has no workspace membership. */
 export const UNGROUPED_WORKSPACE = 'ungrouped'
+
+/**
+ * Shortest deferral the Host's snooze route accepts. "Wake now" is a re-snooze
+ * to just past this instant: the Host has no unsnooze endpoint (D7), and its
+ * next read wakes the due item, so this is the closest honest wake available.
+ */
+export const WAKE_NOW_DELAY_MS = 250
 
 /** Current filter combination of the page. */
 export interface PageFilters {
@@ -36,6 +53,18 @@ export interface PageFilters {
   readonly search: string
   /** Session narrowing (OD-12): set by the panel "View all" and session links. */
   readonly sessionId?: string
+  /**
+   * Explicit list ordering (W1). Absent keeps the shipped triage order
+   * (`urgency`), so an old caller and a persisted view stay unchanged.
+   */
+  readonly sort?: InboxSort
+  /**
+   * The new-since view (D11): show only records first observed at or after this
+   * epoch-ms watermark. The value is captured when the reader turns the view on
+   * (the durable last-visit marker), so it keeps meaning after the marker
+   * advances. Absent or 0 means the view is off.
+   */
+  readonly newSince?: number
 }
 
 /** Immutable page view snapshot. */
@@ -54,12 +83,27 @@ export interface PageState {
 /** Named actions over the page state. */
 export interface PageStoreActions {
   setTab(tab: InboxTab): void
+  /**
+   * Set the grouping axis. `none` is the flat urgency queue (the default);
+   * `session` and `workspace` are the reader's optional grouped views.
+   */
   setGroupBy(groupBy: GroupBy): void
   /** Set the workspace facet: a workspace id, `all` or `ungrouped`. */
   setWorkspace(workspace: string): void
   setSearch(search: string): void
   /** Narrow the page to one Session, or clear the narrowing. */
   setSession(sessionId: string | undefined): void
+  /**
+   * Set the explicit list order. Passing `undefined` restores the shipped
+   * triage order without persisting a default, so an untouched view keeps its
+   * original filter shape.
+   */
+  setSort(sort: InboxSort | undefined): void
+  /**
+   * Turn the new-since view on with the watermark captured at the click, or off
+   * with `undefined`.
+   */
+  setNewSince(since: number | undefined): void
   /** Replace the whole filter combination at once (used by lens arrivals). */
   setFilters(patch: Partial<PageFilters>): void
   toggleCollapsed(key: string): void
@@ -94,12 +138,48 @@ export interface PageStore {
   readonly actions: PageStoreActions
 }
 
-/** Initial filters: Needs you, grouped by session, no workspace narrowing. */
+/**
+ * Initial filters: Needs you as one flat urgency-first queue (D1), no workspace
+ * narrowing. Grouping stays an optional view, never the default.
+ */
 export const INITIAL_FILTERS: PageFilters = {
   tab: 'needs-you',
-  groupBy: 'session',
+  groupBy: DEFAULT_GROUP_BY,
   workspace: ALL_WORKSPACES,
   search: '',
+}
+
+/** The sort an absent filter means (the wire's default, not a persisted value). */
+export const DEFAULT_INBOX_SORT: InboxSort = 'urgency'
+
+/**
+ * The effective list order of one filter combination.
+ * @param filters - current page filters.
+ * @returns the explicit sort, or the shipped default.
+ */
+export function sortOf(filters: PageFilters): InboxSort {
+  return filters.sort ?? DEFAULT_INBOX_SORT
+}
+
+/**
+ * Whether the new-since view is on for one filter combination.
+ * @param filters - current page filters.
+ * @returns true only for a positive watermark.
+ */
+export function isNewSinceView(filters: PageFilters): boolean {
+  return filters.newSince !== undefined && filters.newSince > 0
+}
+
+/** Copy filters without the optional sort field, so "default" has one shape. */
+function withoutSort(filters: PageFilters): PageFilters {
+  const { sort: _sort, ...rest } = filters
+  return rest
+}
+
+/** Copy filters without the optional new-since field. */
+function withoutNewSince(filters: PageFilters): PageFilters {
+  const { newSince: _newSince, ...rest } = filters
+  return rest
 }
 
 /** Fold key of one workspace group. */
@@ -169,6 +249,24 @@ export function createPageStore(initial: Partial<PageFilters> = {}): PageStore {
       setSession(sessionId) {
         if (sessionId === view.filters.sessionId) return
         publish({ ...view, filters: { ...view.filters, sessionId }, selectedId: null })
+      },
+      setSort(sort) {
+        if (sort === view.filters.sort) return
+        const filters = sort === undefined
+          ? withoutSort(view.filters)
+          : { ...withoutSort(view.filters), sort }
+        publish({ ...view, filters })
+      },
+      setNewSince(since) {
+        const next = since === undefined || since <= 0 ? undefined : since
+        if (next === view.filters.newSince) return
+        const filters = next === undefined
+          ? withoutNewSince(view.filters)
+          : { ...withoutNewSince(view.filters), newSince: next }
+        // A new-since view hides almost every row, so the open item may no
+        // longer be visible: clear it rather than leave the detail pane on a
+        // record the list no longer shows.
+        publish({ ...view, filters, selectedId: null })
       },
       setFilters,
       toggleCollapsed(key) {

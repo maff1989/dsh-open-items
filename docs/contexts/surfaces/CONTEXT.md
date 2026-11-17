@@ -47,8 +47,10 @@ session/turn/workspace facts are its shared kernel.
 - **The interaction contract of each surface:** what selecting does versus opening; what a click
   sends; which control is the single answer control on a screen; which decisions are one click
   and which require explicit confirmation; where a handoff leaves one surface for another.
-- **The page's four sections, grouping, the workspace lens and the workspace facet**, and the rule
-  that all of them are views over one shared list/detail region.
+- **The page's sections (Needs you, Review, History), the Snoozed filter and History's Archive
+  period, grouping, sorting, the workspace lens and the workspace facet**, and the rule that all of them are
+  views over one shared list/detail region (2026-11-16: three sections and a flat urgency-first
+  default supersede the first design's four equal tabs and session-grouped default).
 - **Freshness policy for the browser half:** which events cause a re-read, how a surface keeps a
   last-good snapshot readable offline, and that a surface never patches its list locally.
 - **The presentation contract for a claim:** the difference between applied, sent, recorded,
@@ -84,15 +86,18 @@ session/turn/workspace facts are its shared kernel.
 
 1. **Needs-you numbers are global and use one predicate.** Every Needs-you number a surface states
    — page badge, navigation label, panel heading, workspace and session counts — comes from the
-   published predicate; the Candidates count is its own count, never folded into Needs you, and the
+   published predicate; the Review count is its own count, never folded into Needs you, and the
    page head states exactly those two actionable counts with a zero count hidden. Filters,
    grouping, search and the workspace lens change the list, never the counts, and two surfaces
    must never show different Needs-you numbers under the same words. *Why:* a count that moves
    when a filter moves teaches the user to distrust all of them — and a count given the wrong
    meaning teaches the same lesson more quietly.
 2. **The nav dot is not a count.** The dot means "items are new since your last visit" and clears
-   when the page opens; the number lives where it can be read without inventing chrome. *Why:* a
-   badge and a newness marker answer different questions; conflating them makes either one wrong.
+   when the page opens; the number lives where it can be read without inventing chrome, and the page
+   carries a "new since last visit" view over the same watermark so newness can be seen, not only
+   announced (2026-11-16). *Why:* a badge and a newness marker answer different questions;
+   conflating them makes either one wrong; a dot with no way to see what is new only withholds the
+   answer.
 3. **An empty list is explained.** An empty section states what has been scanned, whether capture
    is still catching up, or that the surface cannot tell. A bare "nothing here" is a defect,
    because it is indistinguishable from a broken capture. *Why:* silence is the most expensive lie
@@ -101,24 +106,32 @@ session/turn/workspace facts are its shared kernel.
    of a write may state *applied*, *sent* or *recorded* — the outcome the host returned for that
    attempt. A later rendering — a reload, a replayed transcript row, another surface — may state
    only what the durable record proves; where the record cannot distinguish an applied answer from
-   one that was only recorded, the honest rendering is the neutral in-flight state *waiting on the
-   work*, never *applied* or *sent*. *Recorded* is never inferred from a delivery state, and a
+   one that was only recorded, the honest rendering is the neutral in-flight state *Waiting on the
+   agent*, never *applied* or *sent*. *Recorded* is never inferred from a delivery state, and a
    failure is named with its reason. Pending work is never presented as success. *Why:* the user's
    decision can be expensive, and a claim repeated after a reload is indistinguishable from a
    fresh lie.
 5. **No local patching.** A surface renders one snapshot and re-reads; it never edits its list from
    a partial or optimistic response, and a section whose read has not landed shows loading rather
-   than the previous section's rows or its empty copy. *Why:* an optimistic row is a claim without
-   evidence, and a cross-section leak is a lie about which record exists.
+   than the previous section's rows or its empty copy. A surface may show a distinct **pending
+   intent** ("answering…", "sending…") while a write is in flight — (2026-11-16) that state is
+   explicitly not a success claim, it is cleared by the next read, and it never substitutes for the
+   evidenced outcome. *Why:* an optimistic row is a claim without evidence, and a cross-section leak
+   is a lie about which record exists; silence while a write is in flight is a different lie.
 6. **Degrade truthfully.** An unreachable host, a mismatched half, a missing capability or a failed
    download is described as what it is, with a retry, while the last good view stays readable. A
    surface never turns "unknown" into an empty list or a fake success. *Why:* a confident screen
    that is wrong is worse than an honest one that is partial.
-7. **There is no second answer surface.** Each live ask or approval has exactly one place that can
-   answer it, and that place owns the live request. A surface may point at it, reveal it or hand
-   off to it — never duplicate its control, and never publish a custom pending-interaction kind.
-   *Why:* two controls over one request is a race, and a duplicated grant is a lie about ownership.
-   See [ADR 001](adrs/001-no-custom-pending-interaction-kind.md).
+7. **There is no second answer surface for one live request.** Each live ask or approval has exactly
+   one place that can answer it, and that place owns the live request. A surface may point at it,
+   reveal it or hand off to it — never duplicate its control, and never publish a custom
+   pending-interaction kind. *(2026-11-16 clarification)* A **plugin-owned record** is not a live
+   harness request: it may be answerable from the in-session raise card, the panel and the page,
+   provided there is one canonical write path and the surfaces share the answer signal, so a settled
+   record never offers a second control. The raise card's seat is
+   [ADR 002](adrs/002-turn-tail-raise-seat.md); the ownership rule above stays exactly as written for
+   a harness-owned ask. *Why:* two controls over one request is a race, and a duplicated grant is a
+   lie about ownership.
 8. **A surface never invents domain meaning.** It does not decide that a candidate is an item, that
    a resolved record is open again, that an acknowledgement is a failure, or that a missing session
    title means the session was deleted. *Why:* rendering is the last place a rule can be silently
@@ -193,24 +206,27 @@ read for the *surface* senses of them.
   surface that shows items from more than one session at once.
 - **[Nav row and dot](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — the page's entry point;
   the dot answers "is there anything new?", never a number.
-- **[Sections](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — Needs you, Candidates,
-  Snoozed, Resolved: partitions of one register by lifecycle and tier, each reading its own
-  population.
-- **[Grouping, lens, facet](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — grouping by
-  Session (default) or Workspace (the lens); a facet is a single-select filter over a grouping
-  dimension (the workspace facet, including Ungrouped). The lens is a view mode of the page, never
-  a separate route or surface.
+- **[Sections](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — Needs you, Review and History:
+  partitions of one register by lifecycle and tier, each reading its own population; Snoozed is a
+  filter inside Needs you, not a section.
+- **[Grouping, lens, facet](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — the default is no
+  grouping (one flat urgency queue); Session and Workspace (the lens) are reader choices. A facet
+  is a single-select filter over a grouping dimension (the workspace facet, including Ungrouped).
+  The lens is a view mode of the page, never a separate route or surface.
 - **[Row and detail pane](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — the row is a
   projection for scanning; the detail owns the one answer form. Selecting is not navigating.
 - **[In-flight band](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — the top region of
-  Resolved for replies that left the user with no terminal acknowledgement; period-independent,
-  because a waiting answer is always relevant.
-- **[Card](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — the in-session surface at the
-  `open_items` tool row: raised from a durable snapshot, hydrated to the live record. The snapshot
-  is not truth; the record is.
-- **[Panel](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — the per-session right-panel tab.
-  Its session scope is structural: it is handed one session and can render no other.
-- **[Settings section](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — Settings → Open Items:
+  History for replies that left the user with no terminal acknowledgement; period-independent,
+  because a waiting answer is always relevant. Its user-facing label is *Waiting on the agent*.
+- **[Card](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — the two in-session seats for one
+  raise: the turn-tail raise card (live) and the tool-row card (durable replay/pointer, live
+  fallback only where the host has no turn-tail seat). Raised from a durable snapshot and hydrated
+  to the live record; the snapshot is not truth, the record is.
+- **[Panel](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — the per-session right-panel
+  digest: this-chat and cross-session totals, Needs-you and Waiting-on-the-agent bands, a Review
+  hand-off, a collapsed History-here disclosure and the page doorway. Its session scope is
+  structural: it is handed one session and can render no other.
+- **[Settings section](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — Settings → Open items capture:
   edits permission immediately; does not implement the permissioned behaviour.
 - **[Freshness](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** and
   **[revision](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — pull-based re-reads plus a
@@ -229,13 +245,18 @@ read for the *surface* senses of them.
 - [ADR 001 — no custom pending-interaction kind](adrs/001-no-custom-pending-interaction-kind.md):
   attention is advertised through the plugin's own surfaces, never by extending the session status
   vocabulary or by reusing a session-status kind to light a dot.
-- **Four sections, one predicate, one list** — the page is one shared list/detail region filtered by
-  four sections, and candidates are their own section, never counted as Needs you:
+- **Three sections, one predicate, one list (2026-11-16)** — the page is one shared list/detail
+  region filtered by Needs you, Review and History, with Snoozed as a filter inside Needs you and
+  History's Archive period beside the journal; the archived live-item state has a read-model status
+  filter but no surface control yet. Candidates are their own section (Review), never counted as
+  Needs you. The flat
+  urgency-first default and the one filter band are the triage decisions recorded in
   [specs/inbox-page.md](specs/inbox-page.md).
-- **The card is a view and the panel is a filtered scope** — the panel is an All / Needs you /
-  Waiting filter row over its sections, with a Candidates hand-off row and a collapsed Resolved-here
-  disclosure; neither surface competes with the other or with the harness-owned question and
-  approval cards: [specs/in-session-surfaces.md](specs/in-session-surfaces.md).
+- **The card is a view and the panel is a digest** — the raise card owns the in-conversation answer
+  moment, the tool row is its replay, and the panel states this chat's counts, bands, Review
+  hand-off and History-here disclosure with no filter row; neither surface competes with the other
+  or with the harness-owned question and approval cards:
+  [specs/in-session-surfaces.md](specs/in-session-surfaces.md).
 - **The register is a journal and the export is its deterministic shadow** — read-only history,
   in-flight first, acknowledgement stated per row, a versioned file layout:
   [specs/resolved-register-and-export.md](specs/resolved-register-and-export.md).
@@ -264,9 +285,9 @@ per-spec lists hold the detail; these are the cross-surface ones.
 - **Additional filters** — kind and age filters on the page, and a host-side acknowledgement/outcome
   query plus a dedupe-key lookup in the register. *Seam:* the queries already accept structured
   filters; the filter bar and the register filter row are where they would appear.
-- **The rest of the keyboard map and its hint row** — option keys, open-session, focus-filter and a
-  shortcut sheet are designed but not decided. *Seam:* the fixed application-key registration is one
-  seam; adding a binding or a hint does not change behaviour.
+- **The rest of the keyboard map** — option keys, open-session and focus-filter remain deferred; the
+  shortcut sheet and the hint row are part of the current subset. *Seam:* the fixed
+  application-key registration is one seam; adding a binding does not change behaviour.
 - **Card and evidence presentation refinements** — card density variants, evidence reveal and
   scroll-to-transcript. *Seam:* the card payload is versioned and the panel already reveals through
   the session view; presentation can change without changing a record.
@@ -276,17 +297,16 @@ per-spec lists hold the detail; these are the cross-surface ones.
 - [specs/inbox-page.md](specs/inbox-page.md) — the cross-session page and what a reader can do there.
 - [specs/in-session-surfaces.md](specs/in-session-surfaces.md) — the card and the panel, and the races
   between a model's resolution and a user's reply.
-- [specs/resolved-register-and-export.md](specs/resolved-register-and-export.md) — the read-only
-  register and the deterministic export.
-- [specs/settings-section.md](specs/settings-section.md) — Settings → Open Items: three preference
-  rows, immediate compare-and-set writes and no Save step, with permission semantics delegated to
+- [specs/resolved-register-and-export.md](specs/resolved-register-and-export.md) — History, the
+  read-only journal, and the deterministic export.
+- [specs/settings-section.md](specs/settings-section.md) — Settings → Open items capture: three consent
+  questions, immediate compare-and-set writes and no Save step, with permission semantics delegated to
   [Consent and egress](../model-contract/specs/consent-and-egress.md).
 - [ADR 001](adrs/001-no-custom-pending-interaction-kind.md) — why the plugin does not extend the
   pending-interaction vocabulary.
-- The packet's [UI.md](../../../../UI.md) is the screen-level record of these surfaces and
-  [DESIGN.md](../../../../DESIGN.md) §5 their architecture; both are history and mechanics, this
-  context is the intent. [a11y.md](../../a11y.md) and
-  [client-foundation.md](../../client-foundation.md) are the verification and browser-half context.
+- The screen-level record is these specs and the code that renders them.
+  [client-foundation.md](../../client-foundation.md) is the browser-half mechanics and
+  [a11y.md](../../a11y.md) the verification context; this context is the intent.
 - Read first in the glossary: *surface, inbox, page, nav row/dot, section, grouping/lens/facet, row,
   detail pane, in-flight band, card, panel, settings section, freshness, revision, degrade
   truthfully, export, Needs you, global counts, zero-item state, honest failure*.

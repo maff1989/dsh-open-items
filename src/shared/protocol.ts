@@ -8,9 +8,28 @@
  *
  * Source of truth: DESIGN.md §5.3 (transport), §6.3 (delivery states),
  * §7.4 (register), §5.10 (workspace lens). Every branch imports these types.
+ *
+ * Phase 2 additive revision (UX remediation W1–W5): whole-population `text`
+ * search and `sort` on the read query, explicit snooze change/wake-now, the
+ * `batch` endpoint with per-item outcomes, the `hello.candidateExpiry` report,
+ * and one capability flag per feature. Every addition is optional on the wire
+ * and gated by the flag, so an old Host and a new client (or the reverse) both
+ * compile and degrade truthfully; the envelope version is unchanged (see
+ * {@link PROTOCOL_VERSION} for why an optional-only change must not bump it).
  */
 
-/** Envelope version. A client may be newer than the Host (HMR), so both must tolerate skew. */
+/**
+ * Envelope version. A client may be newer than the Host (HMR), so both must
+ * tolerate skew.
+ *
+ * Deliberately **not** bumped by the Phase 2 additive contract (W1–W5): every
+ * field added is optional with an existing default, and durability ADR 001's
+ * bump rule is explicit that "an optional field with a default must not bump".
+ * A v1 peer on either side still reads the same envelope, and the new feature
+ * flags in {@link OpenItemsCapabilities} are what a client checks instead. A
+ * renamed/removed field or a changed meaning is a breaking change and does bump
+ * this number — the skew path then names the mismatch and the client degrades.
+ */
 export const PROTOCOL_VERSION = 1
 
 /** Route path below the shared `/api` carrier. */
@@ -30,6 +49,12 @@ export type OpenItemsEndpoint =
   | 'delete'
   | 'promote'
   | 'suppress'
+  /**
+   * Several dismiss/snooze writes in one round trip (W3). A Host accepts it only
+   * when `capabilities.canBatch` is true; before that flag the endpoint is not
+   * in the deployment's served set and an old Host refuses it as unknown.
+   */
+  | 'batch'
 
 /** Variable request payload; typed per endpoint below. */
 export interface RequestEnvelope {
@@ -72,6 +97,33 @@ export interface OpenItemsCapabilities {
   readonly canRegister: boolean
   /** A plugin-owned runtime-context line exists (opt-in feature). */
   readonly hasContextLine: boolean
+  /*
+   * Phase 2 (W1–W5) feature flags. Every one is optional on purpose: a Host
+   * older than the feature omits it, and the client must read absent as "not
+   * offered" (never as a fabricated success). Same naming rule as above —
+   * `can*` for an action the Host performs, `has*` for a value it publishes.
+   */
+
+  /**
+   * W1: the Host applies `InboxQuery.text` over the whole stored population
+   * (title, body, session title, workspace title, quote) before paging. Absent
+   * or false: the client searches only the loaded page and says so.
+   */
+  readonly canSearch?: boolean
+  /** W1: the Host honours `InboxQuery.sort` with the documented total order. */
+  readonly canSort?: boolean
+  /**
+   * W2: the Host accepts `SnoozeRequest.mode: 'wake'` (wake now). Absent or
+   * false: the client offers change only and explains why wake is unavailable.
+   */
+  readonly canSnoozeWake?: boolean
+  /**
+   * W3: the Host answers the `batch` endpoint with per-item outcomes. Absent or
+   * false: the client loops the single writes and aggregates their results.
+   */
+  readonly canBatch?: boolean
+  /** W4: the Host populates `hello.candidateExpiry`. Absent or false: no claim. */
+  readonly hasExpiryReport?: boolean
 }
 
 /**
@@ -109,6 +161,57 @@ export interface CaptureStatus {
   }
 }
 
+/**
+ * One closure reason inside a {@link CandidateExpiryReport}.
+ *
+ * `code` is the detector closure code the resolution records — the durable
+ * vocabulary, e.g. `prose-gate:superseded-by-cap`, `user/message:superseded`
+ * or `prose-gate:duplicate-of-promoted`. The client maps the codes it knows to
+ * copy and renders an unknown code generically; it never guesses a cause.
+ */
+export interface CandidateExpiryReason {
+  /** Detector closure code recorded on the auto-closed resolutions. */
+  readonly code: string
+  /** How many suggestions that code closed in the reporting window. */
+  readonly count: number
+}
+
+/**
+ * What the capture pipeline closed **without the user asking** (W4).
+ *
+ * A prose candidate can be closed by the Host itself: superseded when the user
+ * continues the conversation in a later turn, dropped by the per-session
+ * candidate cap, or retired as a replay duplicate of an item the user already
+ * promoted. None of those is a silent tombstone — each close is an ordinary
+ * `resolved` record with a `detected-closed` resolution carrying its code, so
+ * History can show it — and this report is the aggregate a surface may state
+ * ("N suggestions closed automatically") without inventing a count.
+ *
+ * Reporting window, when the Host tracks the report: since the install's
+ * counters were initialized (or since the Host last reset them — the Host
+ * documents which). A client must therefore not word the count as "since your
+ * last visit"; use `lastClosedAt` for any time claim.
+ *
+ * Optional on `hello`: an older Host omits it entirely and the client makes no
+ * expiry claim rather than showing a zero it cannot prove.
+ */
+export interface CandidateExpiryReport {
+  /** Suggestions the Host closed automatically in the reporting window. */
+  readonly closed: number
+  /**
+   * Unix epoch milliseconds of the most recent automatic closure. Absent when
+   * `closed` is 0, or when the Host did not record one; the client then states
+   * the count without a time.
+   */
+  readonly lastClosedAt?: number
+  /**
+   * Why rows closed, most frequent first, at most
+   * {@link LIMITS.expiryReportMaxReasons} buckets. May be empty (the Host may
+   * know a count without a reason breakdown); it is never an unbounded list.
+   */
+  readonly reasons: readonly CandidateExpiryReason[]
+}
+
 /** `hello` — capability and identity probe; never requires a session. */
 export interface HelloValue {
   readonly protocol: number
@@ -127,6 +230,8 @@ export interface HelloValue {
   readonly timedMode?: boolean
   /** Capture/backfill status, when the Host mounted the capture wiring. */
   readonly capture?: CaptureStatus
+  /** Aggregate of automatically closed suggestions (W4); absent on an older Host. */
+  readonly candidateExpiry?: CandidateExpiryReport
 }
 
 /** `list` — the inbox / register page. */
@@ -189,10 +294,37 @@ export interface DismissRequest {
   readonly expectedVersion: number
   readonly reason?: string
 }
+/**
+ * What a {@link SnoozeRequest} asks for (W2).
+ *
+ * `set` stores or changes the deferral; `wake` returns the item to `open` now.
+ * Both are compare-and-set writes on the same row: a stale `expectedVersion` is
+ * a `conflict`, exactly like the single `dismiss` write.
+ */
+export type SnoozeMode = 'set' | 'wake'
+
+/**
+ * `snooze` — defer an item, change an existing deferral, or wake it now (W2).
+ *
+ * The pre-wake shape (`{ itemId, expectedVersion, until }`, no `mode`) keeps its
+ * meaning exactly: `mode` absent is `set`. That is why `until` is optional at
+ * the type level and `mode` is additive — an existing caller compiles and
+ * behaves unchanged, while a caller that has read `capabilities.canSnoozeWake`
+ * may send `mode: 'wake'` with no `until`.
+ *
+ * Validation rule for the Host route (wave 2-A): `until` is required when the
+ * effective mode is `set`, and ignored (not an error) when the mode is `wake`,
+ * so a client that sends both still gets the explicit wake it asked for.
+ * Waking an already-open item is idempotent; waking a row a concurrent write
+ * has moved is a `conflict`.
+ */
 export interface SnoozeRequest {
   readonly itemId: import('./schema').OpenItemId
   readonly expectedVersion: number
-  readonly until: number
+  /** `set` (default when absent) or `wake`; see {@link SnoozeMode}. */
+  readonly mode?: SnoozeMode
+  /** Millisecond instant to defer until. Required for `set`; ignored for `wake`. */
+  readonly until?: number
 }
 
 /** `reopen` — return a resolved/awaiting/archived item to the open list (§7.4.3). */
@@ -231,8 +363,110 @@ export interface DeleteValue {
 export interface DismissValue {
   readonly item: import('./schema').OpenItemRecord
 }
+/** A wake returns the record back in `open` with `snoozedUntil` cleared. */
 export interface SnoozeValue {
   readonly item: import('./schema').OpenItemRecord
+}
+
+/* ------------------------------------------------------------------ *
+ * Batch writes (W3)
+ * ------------------------------------------------------------------ */
+
+/** The two user actions one {@link BatchOperation} may perform. */
+export type BatchAction = 'dismiss' | 'snooze'
+
+/**
+ * One write inside a {@link BatchRequest}.
+ *
+ * Each operation is exactly the corresponding single write, with its own CAS
+ * token: `dismiss` carries the same fields as {@link DismissRequest}, and
+ * `snooze` the same fields as {@link SnoozeRequest} (including the W2 wake
+ * mode). Validation and policy are therefore the single endpoints', not a
+ * second vocabulary that could drift from them.
+ */
+export type BatchOperation =
+  | {
+      readonly action: 'dismiss'
+      readonly itemId: import('./schema').OpenItemId
+      readonly expectedVersion: number
+      /** Why it is no longer needed (bounded like the single request). */
+      readonly reason?: string
+    }
+  | {
+      readonly action: 'snooze'
+      readonly itemId: import('./schema').OpenItemId
+      readonly expectedVersion: number
+      /** `set` (default) defers until `until`; `wake` returns it to open now. */
+      readonly mode?: SnoozeMode
+      /** Required for `set`; ignored for `wake`. */
+      readonly until?: number
+    }
+
+/**
+ * `batch` — several dismiss/snooze writes in one round trip (W3).
+ *
+ * **Bounded:** at most {@link LIMITS.batchMaxItems} operations per request, so
+ * the response cannot grow without bound. **Not atomic across items:** every
+ * operation is its own compare-and-set, applied in the listed order, and one
+ * stale token never rolls back or blocks the others — that is what lets
+ * {@link BatchValue} report each outcome honestly instead of claiming one
+ * aggregate success.
+ *
+ * A malformed operation (unknown action, missing/mistyped field) or an
+ * over-cap request is a top-level `bad-request`, not a per-item outcome: a
+ * per-item `failed` means the operation was addressable but its write could
+ * not be applied. Per-item `not-found` is such a failed write.
+ *
+ * A Host advertises this endpoint with `capabilities.canBatch`; a client that
+ * does not see the flag loops the single writes instead and aggregates their
+ * per-write results itself. Because the whole request is a retry-shaped read +
+ * write, a replayed operation is only "already done" when the Host can prove it
+ * (same CAS token and the same resulting state); otherwise it is reported as
+ * `conflict`, never silently counted as written.
+ */
+export interface BatchRequest {
+  /** The operations to apply, in order; `[]` is a valid no-op request. */
+  readonly operations: readonly BatchOperation[]
+}
+
+/**
+ * The outcome of one {@link BatchOperation}; one entry per operation, in
+ * request order, so `outcomes[i]` always answers `operations[i]`.
+ *
+ * `written` carries the record after the write. `conflict` means the CAS token
+ * was stale (another surface moved the item first). `failed` means the write
+ * could not be applied for any other reason and carries the same stable
+ * {@link OpenItemsErrorCode} the single endpoint would have returned. Nothing
+ * here is an aggregate: a partial batch is visible item by item.
+ */
+export type BatchOutcome =
+  | {
+      readonly action: BatchAction
+      readonly itemId: import('./schema').OpenItemId
+      readonly status: 'written'
+      /** The record after the write (for `wake`, the woken row). */
+      readonly item: import('./schema').OpenItemRecord
+    }
+  | {
+      readonly action: BatchAction
+      readonly itemId: import('./schema').OpenItemId
+      readonly status: 'conflict'
+      /** Always the route-level CAS code; the item was not written. */
+      readonly code: 'conflict'
+      readonly message: string
+    }
+  | {
+      readonly action: BatchAction
+      readonly itemId: import('./schema').OpenItemId
+      readonly status: 'failed'
+      /** Stable route code (`not-found`, `bad-request`, `limit-reached`, ...). */
+      readonly code: OpenItemsErrorCode
+      readonly message: string
+    }
+
+/** `batch` result: exactly one outcome per requested operation. */
+export interface BatchValue {
+  readonly outcomes: readonly BatchOutcome[]
 }
 
 /** `register` — resolutions only, paged, newest first. */
@@ -331,9 +565,23 @@ export interface SettingsRecord {
   readonly llmExtraction: boolean
 }
 
-/** `settings` read result. */
+/**
+ * `settings` read result (Phase 7 H4).
+ *
+ * `extractionAvailable` is the deployment's capability truth for the
+ * model-assisted extraction row: true when the deployment configures a
+ * non-empty extraction provider route **and** model id; false when either is
+ * empty, so extraction stays off. It is optional and additive — a Host older
+ * than this revision omits it, and the client then makes no claim either way:
+ * it enables the switch as a permission and never says the deployment is
+ * configured. Absence is not a behaviour change: consent alone never egresses,
+ * so the read/write contract is unchanged and {@link PROTOCOL_VERSION} is not
+ * bumped (durability ADR 001: an optional field with a default must not bump).
+ */
 export interface SettingsValue {
   readonly settings: SettingsRecord
+  /** Whether this deployment configures an extraction provider and model. */
+  readonly extractionAvailable?: boolean
 }
 
 /** Fields a caller may change; the Host fills the rest. */
@@ -419,4 +667,8 @@ export const LIMITS = {
   listPageMax: 200,
   /** Default undelivered-since window in the register. */
   registerPageDefault: 50,
+  /** Most operations one `batch` request may carry (exactly one outcome each). */
+  batchMaxItems: 50,
+  /** Most reason buckets a `CandidateExpiryReport` may carry; the Host aggregates the tail. */
+  expiryReportMaxReasons: 8,
 } as const

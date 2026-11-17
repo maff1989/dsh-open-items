@@ -1,7 +1,7 @@
 /**
  * JSONL export: header line + one full record per line with a fixed key order,
- * LF endings, `schemaVersion` per line, and an architecture-independent body
- * (the record is re-importable).
+ * LF endings, `schemaVersion` per line, and an architecture-independent body.
+ * The header carries the same plain-language summary as the other formats.
  */
 import { describe, expect, it } from 'vitest'
 
@@ -51,7 +51,7 @@ describe('toJsonl', () => {
     const [header] = linesOf() as [Record<string, unknown>]
     expect(Object.keys(header)).toEqual([...JSONL_HEADER_KEYS])
     expect(header['type']).toBe('export-header')
-    expect(header['exportSchemaVersion']).toBe(1)
+    expect(header['exportSchemaVersion']).toBe(2)
     expect(header['schemaVersion']).toBe(3)
     expect(header['pluginVersion']).toBe('0.1.0')
     expect(header['generatedAt']).toBe('2026-11-13T23:45:00.000Z')
@@ -62,6 +62,9 @@ describe('toJsonl', () => {
     expect(header['includeExcerpts']).toBe(true)
     expect(header['archivedIncluded']).toBe(0)
     expect(header['archivedExcluded']).toBe(1)
+    // The plain-language summary sits in the machine header, at the top of the file.
+    expect(header['summary']).toContain('This file lists 6 closed records from 30 days · all sources')
+    expect(header['summary']).toContain('Only settled records are listed')
   })
 
   it('keeps the fixed record key order and schemaVersion on every line', () => {
@@ -77,7 +80,7 @@ describe('toJsonl', () => {
     ])
     for (const line of lines) {
       expect(Object.keys(line)).toEqual(JSONL_RECORD_KEYS.filter(key => Object.hasOwn(line, key)))
-      expect(line['exportSchemaVersion']).toBe(1)
+      expect(line['exportSchemaVersion']).toBe(2)
       expect(line['schemaVersion']).toBe(3)
       expect(line['type']).toBe('register-entry')
     }

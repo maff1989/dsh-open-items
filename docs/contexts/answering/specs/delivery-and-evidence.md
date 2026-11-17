@@ -3,7 +3,7 @@
 **Context(s):** Answering & Delivery (owning); Attention Register; Capture; Durability & Integrity · **Date:** 2026-11-15
 
 > Intent spec. It states what the capability is for and what it must do; it does not describe
-> files, functions or snippets. The design packet and the code own mechanics.
+> files, functions or snippets. The code and the operator documents own the mechanics.
 
 ## Definitions
 
@@ -179,7 +179,7 @@ reply is a labelled notice, never an impersonation of the user.
    because those are different facts with different consequences.
 3. As a user, I want a message that reached the session's log distinguished from one that only
    entered its queue, so that a restart cannot make me believe something I cannot prove.
-4. As a user, I want the register to say "waiting on the work" and later either that the work acted
+4. As a user, I want the register to say "Waiting on the agent" and later either that the work acted
    or that no acknowledgement was observed, so that a quiet session is reported honestly.
 5. As a user whose click response was lost, I want the system to recover the recorded attempt
    instead of sending a second message.

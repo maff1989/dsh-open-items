@@ -33,7 +33,7 @@ function renderDetail(overrides: Partial<ResolvedDetailProps> = {}): void {
 
 /** The detail region. */
 function detail(): HTMLElement {
-  return screen.getByRole('region', { name: 'Resolved item' })
+  return screen.getByRole('region', { name: 'History record' })
 }
 
 describe('resolved detail: what you decided', () => {
@@ -64,9 +64,11 @@ describe('resolved detail: what you decided', () => {
     expect(document.body.textContent ?? '').not.toContain('(deleted session)')
   })
 
-  it('names the detector for a detector-closed record', () => {
+  it('names what closed an automatically closed record', () => {
     renderDetail({ record: makeDetected() })
-    expect(within(detail()).getByText('Detector')).toBeTruthy()
+    expect(within(detail()).getByRole('heading', { name: 'What closed it' })).toBeTruthy()
+    expect(within(detail()).queryByRole('heading', { name: 'What you decided' })).toBeNull()
+    expect(within(detail()).getByText('Closed by')).toBeTruthy()
     expect(within(detail()).getByText('goal/change:resumed')).toBeTruthy()
   })
 
@@ -104,15 +106,24 @@ describe('resolved detail: how it travelled and what happened next', () => {
     expect(within(detail()).getByText('no acknowledgement observed')).toBeTruthy()
   })
 
-  it('marks an in-flight answer as awaiting the session', () => {
+  it('marks an in-flight answer as waiting on the agent', () => {
     renderDetail({ record: makeInFlight() })
-    expect(within(detail()).getAllByText(/This answer is in flight/u).length).toBeGreaterThan(0)
-    expect(within(detail()).getByText('awaiting acknowledgement')).toBeTruthy()
+    expect(within(detail()).getAllByText(/waiting on the agent; no confirmation yet/u).length).toBeGreaterThan(0)
+    expect(within(detail()).getByText('waiting on the agent — no confirmation yet')).toBeTruthy()
+  })
+
+  it('offers Take it back — with its cost stated — instead of Reopen on a waiting row', () => {
+    const onReopen = vi.fn()
+    renderDetail({ record: makeInFlight(), onReopen })
+    expect(screen.queryByRole('button', { name: 'Reopen' })).toBeNull()
+    expect(screen.getByText(/Returns the item to Needs you. The session may already have seen it./u)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Take it back' }))
+    expect(onReopen).toHaveBeenCalledWith('reg-inflight')
   })
 
   it('shows the archived banner when the transcript text was dropped', () => {
     renderDetail({ record: makeArchived() })
-    expect(within(detail()).getByText(/In the archive: the transcript excerpt is no longer stored/u)).toBeTruthy()
+    expect(within(detail()).getByText(/Archived — the transcript excerpt is no longer stored/u)).toBeTruthy()
   })
 })
 
@@ -134,7 +145,7 @@ describe('resolved detail: actions', () => {
     renderDetail({ record: makeAnswered() })
     const reopen = screen.getByRole('button', { name: 'Reopen' }) as HTMLButtonElement
     expect(reopen.disabled).toBe(true)
-    expect(reopen.title).toMatch(/A permission that was already exercised/u)
+    expect(reopen.title).toMatch(/A permission the agent already used cannot be taken back/u)
   })
 
   it('disables Reopen when the seam is unavailable', () => {
@@ -159,18 +170,9 @@ describe('resolved detail: actions', () => {
     await waitFor(() => expect(screen.getByText('Could not copy')).toBeTruthy())
   })
 
-  it('shows a reopen success notice from the store', () => {
-    renderDetail({
-      record: makeRecent(),
-      notice: { tone: 'ok', code: 'reopened' },
-      onDismissNotice: vi.fn(),
-    })
-    expect(screen.getByText('Reopened — it is back in Needs you.')).toBeTruthy()
-  })
-
-  it('shows a reopen refusal with its reason', () => {
-    renderDetail({ record: makeRecent(), notice: { tone: 'error', code: 'reopen-failed', message: 'conflict' } })
-    expect(screen.getByText('Could not reopen: conflict')).toBeTruthy()
+  it('exposes its region id so the originating row can reference it', () => {
+    renderDetail({ record: makeRecent(), detailId: 'dsh-oi-reg-detail' })
+    expect(document.getElementById('dsh-oi-reg-detail')).toBeTruthy()
   })
 
   it('offers delete-forever through a menu whose confirmation needs the acknowledgement', async () => {
@@ -213,14 +215,31 @@ describe('resolved detail: history', () => {
       ],
     })
     renderDetail({ record })
-    const disclosure = screen.getByRole('button', { name: /History · reopened 2 times/u })
+    const disclosure = screen.getByRole('button', { name: /Earlier activity · reopened 2 times/u })
     fireEvent.click(disclosure)
-    expect(screen.getAllByText(/dismissed · /u).length).toBeGreaterThan(0)
-    expect(screen.getByText(/raised · /u)).toBeTruthy()
+    // Recorded audit actions are localized labels, never raw action codes.
+    expect(screen.getAllByText(/Dismissed · /u).length).toBeGreaterThan(0)
+    expect(screen.getByText(/Raised · /u)).toBeTruthy()
+    expect(screen.getByText(/Reopened · /u)).toBeTruthy()
+  })
+
+  it('shows a returned snooze in the record’s own activity, in plain words', () => {
+    const record = makeRecent({
+      history: [
+        { at: at(-6, 9, 0), action: 'raised' },
+        { at: at(-5, 9, 0), action: 'snoozed' },
+        { at: at(-3, 12, 0), action: 'answered', detail: 'answered after it woke' },
+      ],
+    })
+    renderDetail({ record })
+    fireEvent.click(screen.getByRole('button', { name: /Earlier activity/u }))
+    // The Phase 6 deferral is readable in History: a real word, not `snoozed`.
+    expect(screen.getByText(/Snoozed · /u)).toBeTruthy()
+    expect(screen.getByText(/Answered · /u)).toBeTruthy()
   })
 
   it('omits the disclosure when there is only one cycle', () => {
     renderDetail({ record: makeRecent() })
-    expect(screen.queryByText(/History/u)).toBeNull()
+    expect(screen.queryByText(/Earlier activity/u)).toBeNull()
   })
 })

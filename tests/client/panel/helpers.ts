@@ -80,6 +80,7 @@ export function waitingItem(overrides: Partial<OpenItemRecord> = {}): OpenItemRe
     state: 'awaiting',
     tier: 'structural',
     title: 'Registry choice sent',
+    source: { sessionId: SESSION, sessionTitle: 'Mock query builder' },
     reply: textReply(),
     ...overrides,
   })

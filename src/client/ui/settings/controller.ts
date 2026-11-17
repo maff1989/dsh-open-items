@@ -27,9 +27,19 @@ export interface SettingsState {
   readonly status: SettingsStatus
   /** Host truth; undefined until the first successful read. */
   readonly settings: SettingsRecord | undefined
-  /** A write is in flight; the controls stay disabled until it settles. */
+  /**
+   * Whether the deployment configures an extraction provider and model.
+   * Undefined when the Host did not report it: the page makes no claim either
+   * way (an old Host must not be rendered as "not configured").
+   */
+  readonly extractionAvailable: boolean | undefined
+  /** A write is in flight; only the row it belongs to is disabled. */
   readonly saving: boolean
-  /** The field whose write is in flight, so the page can say which row is saving. */
+  /**
+   * The field of the current or most recent write attempt. While `saving` it is
+   * the row to disable; after a failure or a lost race it names the row in the
+   * explanation so the user knows which preference was not saved.
+   */
   readonly savingField?: keyof SettingsPatch
   /** The last read failed; `settings` keeps the previous truth when it had one. */
   readonly loadFailed: boolean
@@ -45,7 +55,11 @@ export interface SettingsController {
   readonly source: ObservableSnapshot<SettingsState>
   /** Current state (synchronous). */
   getSnapshot(): SettingsState
-  /** Load once when idle or after a failure; safe to call on every mount. */
+  /**
+   * Read on every mount (a mounted page always re-reads Host truth) while
+   * still never reading at boot: the controller stays idle until the page
+   * mounts. Concurrent callers share one in-flight read.
+   */
   ensure(): void
   /** Force a read (the retry control, or after the connection returns). */
   refresh(): void
@@ -68,6 +82,7 @@ export interface SettingsControllerOptions {
 const INITIAL: SettingsState = {
   status: 'idle',
   settings: undefined,
+  extractionAvailable: undefined,
   saving: false,
   loadFailed: false,
   saveFailed: false,
@@ -101,7 +116,12 @@ export function createSettingsController(options: SettingsControllerOptions): Se
       if (state.settings === undefined) publish({ status: 'loading', loadFailed: false })
       try {
         const value = await transport.settingsRead()
-        publish({ status: 'ready', settings: value.settings, loadFailed: false })
+        publish({
+          status: 'ready',
+          settings: value.settings,
+          extractionAvailable: value.extractionAvailable,
+          loadFailed: false,
+        })
       } catch {
         if (disposed) return
         publish(state.settings === undefined
@@ -129,8 +149,10 @@ export function createSettingsController(options: SettingsControllerOptions): Se
     },
     getSnapshot: () => state,
     ensure() {
-      const snapshot = state
-      if (snapshot.status === 'idle' || snapshot.status === 'error') void read()
+      // Every mount re-reads, so a page opened after another window changed the
+      // record never renders stale truth; boot still reads nothing because
+      // nothing calls `ensure` before the section mounts.
+      void read()
     },
     refresh() {
       void read()
@@ -143,15 +165,17 @@ export function createSettingsController(options: SettingsControllerOptions): Se
       try {
         const result = await transport.settingsWrite({ expectedVersion: snapshot.settings.version, patch })
         if (result.status === 'written') {
-          publish({ status: 'ready', saving: false, savingField: undefined, settings: result.settings })
+          // `savingField` is kept: it is no longer a disabled row, but the next
+          // failure says which row it was about only if the last attempt is known.
+          publish({ status: 'ready', saving: false, settings: result.settings })
           return true
         }
         // Lost the race: adopt the Host's current record, not the caller's
         // staged one. The next click writes against the re-read version.
-        publish({ status: 'ready', saving: false, savingField: undefined, conflicted: true, settings: result.settings })
+        publish({ status: 'ready', saving: false, conflicted: true, settings: result.settings })
         return false
       } catch {
-        publish({ saving: false, savingField: undefined, saveFailed: true })
+        publish({ saving: false, saveFailed: true })
         return false
       }
     },

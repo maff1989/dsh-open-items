@@ -22,23 +22,30 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 
+import { createAnswerStateStore } from './data/answer-state'
 import { createCandidateActions } from './data/candidate-actions'
+import { createDiagnostics } from './data/diagnostics'
+import { createFeatureFlags } from './data/flags'
 import { inboxQueryForTab } from './data/tab-query'
 import { createShortcutSeam } from './data/keyboard'
 import { createInboxStore } from './data/inbox-store'
-import { ALL_WORKSPACES, createPageStore } from './data/page-store'
+import { ALL_WORKSPACES, WAKE_NOW_DELAY_MS, createPageStore } from './data/page-store'
 import { createRegisterStore } from './data/register-store'
 import { createSettleController } from './data/settle'
 import { createTransport } from './data/transport'
 import { CLIENT_STYLES } from './styles'
+import { DETAIL_COMPONENT_STYLES, QUEUE_COMPONENT_STYLES } from './ui/components'
 import { LOCALE_NAMESPACE, en, zh } from './locales'
 import { registerAnswerToastHost } from './ui/answer/register'
 import { registerOpenItemsCard } from './ui/card/register'
 import { InboxNavIcon } from './ui/nav-icon'
-import { InboxPage } from './ui/page'
+import { type ItemWriteResult, type SnoozeOptions } from './ui/page-contract'
+import { PAGE_V2_STYLES } from './ui/page-v2-styles'
+import { QueuePageV2 } from './ui/page-v2'
 import { inboxTabFor, type OpenInboxOptions } from './ui/handoff'
 import { PLUGIN_VERSION } from './version'
 import { registerOpenItemsPanel } from './ui/panel/register'
+import { revealToolRow } from './ui/panel/reveal'
 import { registerSettingsSurface } from './ui/settings/register'
 import { answerNotices } from './ui/answer/notices'
 import type { InboxQuery, OpenItemRecord } from '../shared/schema'
@@ -127,10 +134,35 @@ export function apply(ctx: Context): void {
   let since = readLastVisit()
 
   ctx.effect(() => injectStylesheet(CLIENT_STYLES), 'open-items: stylesheet')
+  // The Phase 3 shared components export their token-only CSS as strings; the
+  // composition root owns injection (components never inject their own CSS).
+  ctx.effect(
+    () => injectStylesheet(
+      `${QUEUE_COMPONENT_STYLES}\n${DETAIL_COMPONENT_STYLES}\n${PAGE_V2_STYLES}`,
+    ),
+    'open-items: shared component styles',
+  )
   ctx.effect(() => ctx.locale.register(LOCALE_NAMESPACE, { en, zh }), 'open-items: dictionaries')
 
   const transport = createTransport()
   const inbox = createInboxStore(transport)
+  // One app-scoped answer state (Phase 1 H10 seed, Phase 2 model): a successful
+  // user write on any surface marks the record version it acted on, and every
+  // other mounted surface stops offering a control for that version. The store
+  // also carries pending attempts and the observed outcome; it never carries a
+  // delivery claim. The Phase 1 alias `answerSignal` is the same object.
+  const answerSignal = createAnswerStateStore(Date.now)
+  // Local-only remediation flags (all off by default; each names its flip and
+  // removal phase) and the local diagnostics ring. Neither leaves the machine.
+  // The Phase 4 triage page is now the only page: its `page.v2` rollout flag was
+  // removed with the legacy page it guarded, so no page override is configured.
+  const flags = createFeatureFlags()
+  const diagnostics = createDiagnostics({ now: Date.now })
+  /** The read path the page's optional sort may use: flag on and Host able. */
+  const canSearch = (): boolean =>
+    flags.isEnabled('search.sort') && inbox.getSnapshot().hello?.capabilities?.canSearch === true
+  const canSort = (): boolean =>
+    flags.isEnabled('search.sort') && inbox.getSnapshot().hello?.capabilities?.canSort === true
   // Answering: track 1 settles the shipped live card this browser already
   // holds, track 2 asks the Host to settle, and the delivery matrix carries the
   // rest. The carrier is feature-detected per call, so a profile without the
@@ -148,13 +180,20 @@ export function apply(ctx: Context): void {
    * stay global over every stored record.
    */
   const listRequest = (): { query?: InboxQuery } => {
-    const section = inboxQueryForTab(page.getSnapshot().filters.tab)
+    const filters = page.getSnapshot().filters
+    const section = inboxQueryForTab(filters.tab)
+    // Phase 2 W1, gated by the local flag and the Host's advertised capability:
+    // with both on, search covers the whole stored population and the explicit
+    // sort travels; with either off the shipped read is byte-identical.
+    const text = canSearch() ? filters.search.trim() : ''
     return {
       query: {
         status: section.status,
         states: section.states,
         ...(section.tiers === undefined ? {} : { tiers: section.tiers }),
         ...(since === 0 ? {} : { since }),
+        ...(text === '' ? {} : { text }),
+        ...(canSort() && filters.sort !== undefined ? { sort: filters.sort } : {}),
       },
     }
   }
@@ -213,6 +252,22 @@ export function apply(ctx: Context): void {
     void inbox.refresh(true, listRequest(), sectionKey())
   }
 
+  // A "wake now" is a re-snooze to the soonest instant the Host's due-wake read
+  // accepts (D7: there is no unsnooze endpoint yet). The item returns on the
+  // next read after that instant, so one is scheduled just past it.
+  const wakeTimers = new Set<ReturnType<typeof setTimeout>>()
+  const scheduleWakeRefresh = (at: number): void => {
+    const timer = setTimeout(() => {
+      wakeTimers.delete(timer)
+      refresh()
+    }, Math.max(0, at - Date.now()) + 80)
+    wakeTimers.add(timer)
+  }
+  ctx.effect(() => () => {
+    for (const timer of wakeTimers) clearTimeout(timer)
+    wakeTimers.clear()
+  }, 'open-items: wake refreshes')
+
   /**
    * The reader opened the page: advance the durable last-visit marker and
    * re-read the counts, so the sidebar's new-item dot clears in this session
@@ -221,6 +276,9 @@ export function apply(ctx: Context): void {
   const markVisited = (): void => {
     since = Date.now()
     writeLastVisit(since)
+    // Local-only diagnostics: the page was opened (the reading itself is served
+    // by the inbox store, which never leaves the machine).
+    diagnostics.record('view')
     refresh()
   }
 
@@ -298,34 +356,59 @@ export function apply(ctx: Context): void {
     ctx.get('layout')?.selectPanel(PANEL_ID)
   }
 
-  /** Dismiss one item and offer the app-wide Undo (Toast, S-04). */
-  const dismissItem = async (item: OpenItemRecord): Promise<void> => {
-    try {
-      const value = await transport.dismiss({ itemId: item.id, expectedVersion: item.version })
-      refresh()
-      answerNotices.show({
-        tone: 'ok',
-        text: translate('inbox.dismissed', { title: item.title }),
-        action: {
-          label: translate('inbox.undo'),
-          run: () => {
-            void transport.reopen({ itemId: value.item.id, expectedVersion: value.item.version }).then(() => { refresh() })
-          },
-        },
-      })
-    } catch (error) {
-      answerNotices.show({ tone: 'error', text: error instanceof Error ? error.message : String(error) })
+  /**
+   * Dismiss one item. A refusal rejects so the page can keep the row; success
+   * returns the Undo seam (a reopen) the page offers in its one notice.
+   */
+  const dismissItem = async (item: OpenItemRecord): Promise<ItemWriteResult> => {
+    const value = await transport.dismiss({ itemId: item.id, expectedVersion: item.version })
+    refresh()
+    return {
+      item: value.item,
+      undo: async () => {
+        await transport.reopen({ itemId: value.item.id, expectedVersion: value.item.version })
+        refresh()
+      },
     }
   }
 
-  /** Snooze one item until an instant; the Host has no unsnooze, so no Undo. */
-  const snoozeItem = async (item: OpenItemRecord, until: number): Promise<void> => {
-    try {
-      await transport.snooze({ itemId: item.id, expectedVersion: item.version, until })
+  /**
+   * Snooze one item until an instant. A normal snooze offers Change/Undo later;
+   * `wakeNow` is a re-snooze to the soonest future instant and has no undo of
+   * its own because the wake is already the reversal.
+   */
+  const snoozeItem = async (
+    item: OpenItemRecord,
+    until: number,
+    options: SnoozeOptions = {},
+  ): Promise<ItemWriteResult> => {
+    // Waking through the Host's explicit mode is the truthful path; the
+    // re-snooze-to-now fallback exists only for an older half that does not
+    // advertise `canSnoozeWake` (D7).
+    const canWake = inbox.getSnapshot().hello?.capabilities?.canSnoozeWake === true
+    if (options.wakeNow === true && canWake) {
+      const woken = await transport.snooze({ itemId: item.id, expectedVersion: item.version, mode: 'wake' })
+      diagnostics.record('snooze.woken')
       refresh()
-      answerNotices.show({ tone: 'ok', text: translate('inbox.snoozed', { title: item.title }) })
-    } catch (error) {
-      answerNotices.show({ tone: 'error', text: error instanceof Error ? error.message : String(error) })
+      return { item: woken.item }
+    }
+    const value = await transport.snooze({ itemId: item.id, expectedVersion: item.version, until })
+    // Local-only diagnostics (never egress): a deferral happened, or a deferral
+    // was woken. The answer counters are wired by the surfaces as their phases
+    // land; this handler owns the two writes it performs.
+    diagnostics.record(options.wakeNow === true ? 'snooze.woken' : 'snooze.set')
+    if (options.wakeNow === true) {
+      scheduleWakeRefresh(until)
+      return { item: value.item }
+    }
+    refresh()
+    return {
+      item: value.item,
+      undo: async () => {
+        const wakeAt = Date.now() + WAKE_NOW_DELAY_MS
+        await transport.snooze({ itemId: value.item.id, expectedVersion: value.item.version, until: wakeAt })
+        scheduleWakeRefresh(wakeAt)
+      },
     }
   }
 
@@ -339,6 +422,12 @@ export function apply(ctx: Context): void {
       hooks: { snap: inbox.source },
       page,
       refresh,
+      answerSignal,
+      // Phase 2 foundations the page consumes as its phases land: local flags
+      // (all off) and the local-only diagnostics ring. Optional in the injected
+      // face, so an older composition still renders.
+      flags,
+      diagnostics,
       onOpened: markVisited,
       // The marker as it stood when this page mounted: captured before
       // `markVisited` advances it, so the row "new" marks stay stable for the
@@ -356,7 +445,7 @@ export function apply(ctx: Context): void {
       onConnectionReset: (listener: () => void) => ctx.on('connection/reset', listener),
       registerUi: { store: register },
     }),
-  }, InboxPage)), 'open-items: page')
+  }, QueuePageV2)), 'open-items: page')
 
   ctx.effect(() => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name: 'sidebar.panellist',
@@ -373,6 +462,7 @@ export function apply(ctx: Context): void {
   // every call so a service mounted after this row is still seen.
   registerOpenItemsCard(ctx, {
     transport,
+    answerSignal,
     // The card wants the bare item id; resolve the section from the app-scoped
     // snapshot so a settled receipt lands on Resolved instead of a blank
     // Needs-you detail. An item this client has never loaded is presumed
@@ -387,6 +477,33 @@ export function apply(ctx: Context): void {
     },
     now: () => Date.now(),
     sessionIsSubagent,
+    // The raise card's harness-ask pointer: reveal the native card when this
+    // composition can, and report whether it did so the pointer can fall back
+    // to the page instead of pretending it revealed something. A question's
+    // answer panel lives in the composer, so that seam is tried first; every
+    // other ask's control is in its transcript row, which is what is scrolled
+    // to and flashed.
+    revealHarnessAsk: (sessionId, ask) => {
+      const callId = ask.callId
+      if (callId === undefined || callId === '') return false
+      if (ask.kind === 'question') {
+        const panels = (ctx as unknown as {
+          get(name: string): unknown
+        }).get('userQuestionPanels') as
+          | { reveal?: (session: string, call: string) => boolean }
+          | undefined
+        try {
+          if (panels?.reveal?.(sessionId, callId) === true) return true
+        } catch {
+          // A broken seam falls through to the transcript reveal below.
+        }
+      }
+      try {
+        return revealToolRow(sessionId, callId) === 'revealed'
+      } catch {
+        return false
+      }
+    },
   })
 
   // App-surviving answer feedback (S-04): one Toast host in the root overlay
@@ -395,7 +512,7 @@ export function apply(ctx: Context): void {
 
   // Session-scoped right-panel tab (M3). Registers the tab type + body and
   // injects the shared transport; it never opens itself.
-  registerOpenItemsPanel(ctx, { transport, openInbox })
+  registerOpenItemsPanel(ctx, { transport, openInbox, answerSignal })
 
   // Settings → Open Items (WP-C, §2): the opt-in model nudge and the prose
   // candidate gate. Shares this route transport; reads nothing until mounted.

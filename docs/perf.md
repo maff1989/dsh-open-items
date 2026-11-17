@@ -1,8 +1,8 @@
 # Performance budgets and measurements
 
 The plugin's read path is an in-memory scan over records the storage domain
-already holds: there are no secondary indexes and no cross-record joins
-(DESIGN §7.4.4, storage-domain limitations). The design accepts that cost at
+already holds: there are no secondary indexes and no cross-record joins (the
+storage layer's own documented limitation). The design accepts that cost at
 the stated caps (5,000 resolutions, ≤500 live items) and the guards below keep
 it from silently regressing.
 

@@ -1,5 +1,5 @@
 /**
- * The card's two route calls, as pure builders so the exact request shapes are
+ * The card's route calls, as pure builders so the exact request shapes are
  * testable without a DOM, plus the failure mapping the renderer switches on.
  *
  * - Hydration reads the durable records for this session so the raise-time
@@ -17,11 +17,19 @@
  *
  * @module dsh-open-items/client/ui/card/requests
  */
-import { LIMITS, type ListRequest, type ReplyRequest, type ReplyValue } from '../../../shared/protocol'
+import {
+  LIMITS,
+  type DismissRequest,
+  type ListRequest,
+  type ReopenRequest,
+  type ReplyRequest,
+  type ReplyValue,
+} from '../../../shared/protocol'
 import type {
   DeliveryFailureCode,
   DeliveryId,
   DeliveryRecord,
+  OpenItemRecord,
   ReplyPayload,
 } from '../../../shared/schema'
 import { OpenItemsRpcError, type InboxErrorCode } from '../../data/transport'
@@ -71,16 +79,41 @@ export function hydrationRequest(sessionId: string): ListRequest {
  * @param item - the item as rendered (its `version` is the CAS token).
  * @param payload - the user's answer, exactly as submitted.
  * @param deliveryId - stable idempotency key for this attempt.
+ * @param options - `confirmedWake` only after the user's explicit wake confirmation.
  * @returns the exact reply request.
  */
-export function replyRequest(item: Pick<EffectiveItem, 'id' | 'version'>, payload: ReplyPayload, deliveryId: DeliveryId): ReplyRequest {
+export function replyRequest(
+  item: Pick<EffectiveItem, 'id' | 'version'>,
+  payload: ReplyPayload,
+  deliveryId: DeliveryId,
+  options: { readonly confirmedWake?: boolean } = {},
+): ReplyRequest {
   return {
     itemId: item.id,
     expectedVersion: item.version,
     deliveryId,
     payload,
     requestedTrack: 'session-message',
+    ...(options.confirmedWake === true ? { confirmedWake: true } : {}),
   }
+}
+
+/**
+ * The dismiss action's request: a dismissal is never a reply payload.
+ * @param item - the item as rendered (its `version` is the CAS token).
+ * @returns the exact dismiss request.
+ */
+export function dismissRequest(item: Pick<EffectiveItem, 'id' | 'version'>): DismissRequest {
+  return { itemId: item.id, expectedVersion: item.version }
+}
+
+/**
+ * The Undo action's request: reopen the record the dismiss route returned.
+ * @param item - the dismiss route's updated record.
+ * @returns the exact reopen request.
+ */
+export function reopenRequest(item: Pick<OpenItemRecord, 'id' | 'version'>): ReopenRequest {
+  return { itemId: item.id, expectedVersion: item.version }
 }
 
 /** Confirmation copy for a delivered/answered card action. */

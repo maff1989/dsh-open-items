@@ -13,6 +13,9 @@
         activeResolveDays: 365
         maxResolvedRecords: 5000
         acknowledgementWindowHours: 24
+        # Unreviewed suggestions older than this many days are closed automatically
+        # (recorded in History, reported in hello.candidateExpiry). 0 disables.
+        candidateDecayDays: 14
         # Opt-in model-assisted prose extraction (also needs the Settings toggle).
         # Empty provider/model disables extraction entirely: no egress.
         extractionProvider: ''

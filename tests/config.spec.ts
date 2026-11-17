@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
+import { DEFAULT_CANDIDATE_DECAY_DAYS } from '../src/host/candidate-decay'
 import { Config, resolveStorePath, type Config as ConfigValues } from '../src/host/config'
 import { LIMITS } from '../src/shared/protocol'
 
@@ -20,6 +21,7 @@ describe('Config', () => {
       activeResolveDays: LIMITS.activeResolveDays,
       maxResolvedRecords: LIMITS.maxResolvedRecords,
       acknowledgementWindowHours: LIMITS.acknowledgementWindowHours,
+      candidateDecayDays: DEFAULT_CANDIDATE_DECAY_DAYS,
       rescanIntervalMinutes: 15,
       extractionProvider: '',
       extractionModel: '',
@@ -32,6 +34,7 @@ describe('Config', () => {
     expect(config.activeResolveDays).toBe(365)
     expect(config.maxResolvedRecords).toBe(5000)
     expect(config.acknowledgementWindowHours).toBe(24)
+    expect(config.candidateDecayDays).toBe(14)
   })
 
   it('rejects out-of-range values instead of clamping silently', () => {
@@ -43,6 +46,8 @@ describe('Config', () => {
     expect(() => validate({ maxResolvedRecords: 99 })).toThrow()
     expect(() => validate({ acknowledgementWindowHours: 0 })).toThrow()
     expect(() => validate({ acknowledgementWindowHours: 721 })).toThrow()
+    expect(() => validate({ candidateDecayDays: -1 })).toThrow()
+    expect(() => validate({ candidateDecayDays: 3_651 })).toThrow()
     expect(() => validate({ rescanIntervalMinutes: 0 })).toThrow()
     expect(() => validate({ rescanIntervalMinutes: 1_441 })).toThrow()
     expect(() => validate({ storePath: 42 })).toThrow()
@@ -87,6 +92,26 @@ describe('extraction knobs (contract §12.2)', () => {
     expect(() => validate({ extractionMaxInputBytes: 1_023 })).toThrow()
     expect(() => validate({ extractionMaxInputBytes: 65_537 })).toThrow()
     expect(() => validate({ extractionProvider: 42 })).toThrow()
+  })
+})
+
+describe('candidate decay knob (Phase 6 R3)', () => {
+  it('defaults to the documented 14-day window', () => {
+    expect(validate({}).candidateDecayDays).toBe(DEFAULT_CANDIDATE_DECAY_DAYS)
+    expect(DEFAULT_CANDIDATE_DECAY_DAYS).toBe(14)
+  })
+
+  it('accepts 0 as the documented kill switch and the full bounded range', () => {
+    expect(validate({ candidateDecayDays: 0 }).candidateDecayDays).toBe(0)
+    expect(validate({ candidateDecayDays: 1 }).candidateDecayDays).toBe(1)
+    expect(validate({ candidateDecayDays: 3_650 }).candidateDecayDays).toBe(3_650)
+  })
+
+  it('rejects a negative window, an unbounded one and a non-number instead of clamping', () => {
+    expect(() => validate({ candidateDecayDays: -1 })).toThrow()
+    expect(() => validate({ candidateDecayDays: 3_651 })).toThrow()
+    expect(() => validate({ candidateDecayDays: Number.POSITIVE_INFINITY })).toThrow()
+    expect(() => validate({ candidateDecayDays: '14' })).toThrow()
   })
 })
 

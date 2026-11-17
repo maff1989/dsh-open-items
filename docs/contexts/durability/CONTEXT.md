@@ -316,6 +316,7 @@ that obliges, and the guards that keep it true. The rationale for the version sp
 [ADR 001](adrs/001-three-independent-versions.md); the operator-facing evidence of the log policy is
 [session-log-policy.md](../../session-log-policy.md).
 
-The design packet at the repository root owns the mechanics and the measured evidence:
-[DESIGN.md](../../../../DESIGN.md) §3.5 (the record), §7.1 (where the bytes live) and §7.4 (the
-resolution register). Read it after these documents, not instead of them.
+The mechanics (store layout, migration and the compare-and-set boundary) are the code's; the
+operator documentation is [install.md](../../install.md) for the store location, backup and
+restore, and [perf.md](../../perf.md) for the measured cost. Read those after these documents,
+not instead of them.

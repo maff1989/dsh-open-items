@@ -1,18 +1,19 @@
-# Resolved register and export — capability spec
+# History and export — capability spec
 
 **Context(s):** Surfaces · **Date:** 2026-11-15
 
 > Intent spec. It states what the capability is for and what it must do; it does not describe
-> files, functions or snippets. The design packet and the code own mechanics.
+> files, functions or snippets. The code and the operator documents own the mechanics.
 
 ## Definitions
 
 Canonical meanings are in [UBIQUITOUS_LANGUAGE.md](../../../UBIQUITOUS_LANGUAGE.md). Every term
 this spec relies on:
 
-- **Resolved section / register** — the page section that shows the durable record of everything
-  that left the open list: what was decided, by whom, how it travelled, and whether the work acted
-  on it. It is a read-only journal, not a second inbox.
+- **History** — the page section that shows the durable record of everything that left the open
+  list: what was decided, by whom, how it travelled, and whether the work acted on it. It is a
+  read-only journal, not a second inbox. *Register* remains the internal name of the durable
+  memory; no user-visible string calls this surface a register.
 - **Resolution** — the recorded outcome that ended an item's active life: `answered`, `dismissed`,
   `superseded` or `detected-closed`, with an actor (`user`, `model` or `detector`) and, for a user
   answer, the payload exactly as submitted. A resolution is never a paraphrase.
@@ -25,7 +26,7 @@ this spec relies on:
   closed automatically). It is never carried by colour alone.
 - **In-flight band** — the register's top region for replies that have left the user with no terminal
   acknowledgement yet: the item is `awaiting`, its delivery is settled/queued/delivered, and the
-  register shows it before the day groups. The band reports it as in flight — *waiting on the work* —
+  register shows it before the day groups. The band reports it as in flight — *Waiting on the agent* —
   and never upgrades the attempt into "applied" or "sent to session".
 - **Acknowledgement** — the answer to "did the work act on it?", not "did the user answer?". It is
   observed (with the evidence that proved it), pending (no evidence yet), none (the **acknowledgement
@@ -36,19 +37,20 @@ this spec relies on:
   a per-day count; the headings read today / yesterday / date. The register groups locally because
   it is read by a person in a place; the exported file groups by UTC day so the file is environment-
   independent. This difference is deliberate and stated in both surfaces.
-- **Period / source / kind / outcome filters** — the register's narrowings: today, 7 days, 30 days,
-  all time or the archive period; by you or automatic; one kind; and the outcome buckets
-  acknowledged, no acknowledgement, dismissed or superseded. **Search** is a local substring match
-  over title, decision text and session title. The **session scope** narrows to one session.
+- **Period / source / kind filters** — History's narrowings: today, 7 days, 30 days, all time or
+  the archive period; by you or automatic; one kind. **Search** is a local substring match over
+  title, decision text and session title. The **session scope** narrows to one session. The outcome
+  buckets (acknowledged, no acknowledgement, dismissed, superseded) exist in the derivation but are
+  not exposed as a control in the current filter band.
 - **Archive period / archived retention class / compacted** — the archive period shows resolutions
   old enough that their transcript-derived text (body and quote) was dropped; those rows are
   *compacted*, keep everything else, and remain searchable, reopenable and exportable.
 - **Pruned / earlier records pruned** — the resolved-record cap removed the oldest archived rows.
   When that has happened the header and every export say so; the register never presents an
   incomplete snapshot as complete.
-- **Header totals** — the register's own one-line statement of what the current filter holds:
-  resolved count, in-flight count, archived count, whether records were pruned and, when relevant,
-  how many rows were compacted.
+- **Header totals** — History's own one-line statement of what the current filter holds: record
+  count, waiting/acknowledgement state, archived count, whether records were pruned and, when
+  relevant, how many rows were compacted.
 - **Reopen** — the user action returning a settled record to `open`; the prior resolution moves into
   the resolution log and the reopen count increments. A permission that was exercised cannot be
   un-exercised, so that record offers a correction instead.
@@ -67,31 +69,32 @@ this spec relies on:
 
 ## Constraints
 
-- **Read-only, with exactly two writes.** The register's only writes are Reopen and Delete forever.
-  Answering belongs to the inbox sections; the register reports outcomes, it does not produce them.
-- **Ordering is deterministic.** The in-flight band comes first, then resolutions newest first,
-  grouped by the reader's local day, each group headed today / yesterday / a date with a per-day
-  count. Within a day, order is resolution time descending, tie-broken by item id ascending, so two
-  records with the same timestamp never reorder between reads. In-flight rows order by their last
-  update, newest first.
+- **Read-only, with exactly two writes.** History's only writes are Reopen and Delete forever.
+  Answering belongs to the inbox sections; History reports outcomes, it does not produce them.
+- **Ordering is deterministic.** The in-flight band comes first, then the two halves — **You
+  decided** (actor `user`/`model`) and **Closed automatically** (actor `detector`) — with
+  resolutions newest first inside each half, grouped by the reader's local day, each group headed
+  today / yesterday / a date with a per-day count. Within a day, order is resolution time
+  descending, tie-broken by item id ascending, so two records with the same timestamp never reorder
+  between reads. In-flight rows order by their last update, newest first.
 - **Filters govern everything shown and exported.** The list, the header totals and the export all
   come from the same filter combination; a filter change re-reads. Filters are applied twice — in
   the host query and mirrored on the client — so a slow or older host cannot make the list disagree
   with its own header. Clearing filters returns the documented default (30 days, all sources, all
-  kinds, all outcomes, no search, no session scope).
+  kinds, no search, no session scope).
 - **Period means the register's active window or the archive.** Today starts at the reader's local
   midnight; 7 and 30 days are exact rolling millisecond windows, so a re-render cannot shift a
   boundary. The archive period shows archived retention-class records only and suppresses the
   in-flight band, because nothing in flight is archived.
 - **The in-flight band is period-independent** but otherwise honours source, kind, search and session
-  scope: an answer waiting on the work is always relevant, even if it left yesterday.
+  scope: an answer Waiting on the agent is always relevant, even if it left yesterday.
 - **A delivery claim is only what the record proves.** The register states a delivery state as the
   evidence records it. It never upgrades a settled attempt into "applied" or "sent to session" when
   the record cannot distinguish those outcomes, and *recorded* is never inferred from a delivery
-  state; an answer whose outcome is not evidenced stays the neutral in-flight *waiting on the work*.
+  state; an answer whose outcome is not evidenced stays the neutral in-flight *Waiting on the agent*.
   The resolved detail reports the track and state as recorded facts, not as a claim about what the
   work did.
-- **The header never oversells.** It states the filter's resolved total, the in-flight count and the
+- **The header never oversells.** It states the filter's record total, the waiting count and the
   archived count, says whether earlier records were pruned (or that nothing was pruned), and reports
   how many rows are compacted. Pruning is a cap behaviour on archived rows; a confirmed deletion is
   not a prune and does not set the flag.
@@ -154,14 +157,14 @@ own — stay invisible. A journal that claims completeness it does not have, or 
 line the product cannot observe, would be worse than no journal: it would turn an accountability
 record into decoration.
 
-The register also has to leave the app: users review decisions, share a snapshot with someone who
+History also has to leave the app: users review decisions, share a snapshot with someone who
 does not run DSH, or keep an archive. A file that changed between identical exports, carried the
 browser's timezone or leaked local paths could not be diffed, trusted or handed over.
 
 ## Solution
 
-The Resolved section is a read-only journal of the register. It opens with an in-flight band for
-answers waiting on the work, then groups every resolution by the reader's local day, newest first,
+The History section is a read-only journal of the register. It opens with an in-flight band for
+answers Waiting on the agent, then groups every resolution by the reader's local day, newest first,
 with per-day counts. Each row states the source in a glyph **and** a word (✓ by you, ✓ muted,
 ↗ in flight, ○ automatic), the resolution outcome, the decision, the session it belongs to, and the
 acknowledgement in plain words; a detector-closed row names the detector. The header states the
@@ -206,7 +209,7 @@ Given the register holds
        a resolution R1: answered by you at 14:02 today, session "dsh-highlights"
        a resolution R2: detector-closed at 18:40 today, session "Hookshot"
        a resolution R3: dismissed by you yesterday, session "AMD stability review"
-When  the user opens the Resolved section
+When  the user opens the History section
 Then  the in-flight band appears first, stating one answer awaiting the session, and does not claim
       it was applied or sent to session
       then Today contains R1 before R2 with a count of 2 decisions, then Yesterday contains R3
@@ -220,7 +223,7 @@ Then  the in-flight band appears first, stating one answer awaiting the session,
 ```
 Given a resolution at 23:58 yesterday local time and another at 00:02 today local time
       both in the same session
-When  the user opens the Resolved section with the default 30-day period
+When  the user opens the History section with the default 30-day period
 Then  the second appears under Today and the first under Yesterday
       ordering inside each day is newest first, with an item-id tie-break for identical timestamps
 ```
@@ -230,7 +233,7 @@ Then  the second appears under Today and the first under Yesterday
 ```
 Given the register holds resolutions by the user and by detectors in two kinds and three sessions
 When  the user narrows the register to automatic resolutions in the last 7 days
-Then  the list, the header's resolved total and the export's record count all describe that same
+Then  the list, the header's record total and the export's record count all describe that same
       filtered set
       "Clear filters" restores the 30-day/all-sources/all-kinds/all-outcomes default
 ```
@@ -262,7 +265,7 @@ Then  it states "No acknowledgement observed" with no failure wording, and offer
 
 ```
 Given the resolved-record cap pruned the oldest archived rows for this install
-When  the user opens the Resolved section
+When  the user opens the History section
 Then  the header states the resolved, in-flight and archived totals
       and says "earlier records pruned"; when nothing was pruned it says "nothing pruned" instead
 ```
@@ -321,7 +324,7 @@ Then  the dialog reports the failure with a named reason and no success
 
 ## Design Decisions
 
-- **The register is a journal, not an inbox.** It is read-only except for Reopen and Delete forever;
+- **The register is a journal (surfaced as History), not an inbox.** It is read-only except for Reopen and Delete forever;
   answering belongs to the inbox, so the register cannot become a second action surface competing
   for the same item.
 - **In-flight first, and acknowledgement as the accountability axis.** An answer that left the user
@@ -351,12 +354,49 @@ Then  the dialog reports the failure with a named reason and no success
 - **The reader is told what the file will and will not contain.** Format, archive and excerpt options
   are chosen before generation; in-flight answers are excluded and said to be excluded; a pruned or
   compacted register is stated in the file itself.
+- **Both writes are reachable wherever a record is read (2026-11-16).** Reopen and Delete forever are
+  offered in every layout that shows a resolved record; a layout that disables one with a "not wired"
+  note is a defect, not a limitation. Their success and failure are stated at the surface level, so
+  the confirmation survives the record leaving the detail pane, and the resulting empty or selected
+  state describes the read-only journal rather than the inbox's answer form.
+
+### Phase 7 History and export decisions (2026-11-16)
+
+- **The user-facing surface is History, and it has two halves.** The journal renders as **You
+  decided** and **Closed automatically** (by resolution actor), with the in-flight band first and day
+  groups inside each half. "Register" stays an internal code word: no user-visible string, ARIA label
+  or error says it. Archived records stay an archive-period read, labelled as archived rather than
+  resolved, with the archive's own real total in the header (never "0 archived" beside archive rows).
+- **One filter model over one read.** Period (Today / 7 days / 30 days / All time / Archive), source
+  (By you / Automatic / All), kind and search sit in one band with the session chip; the list, the
+  header totals and the export are the same selection. A refresh preserves loaded pages and a
+  still-present selection; a failed read is visible; the default-window empty state names its window
+  and offers all-time/archive; a true empty state exists only for All time.
+- **Export is a preview of exactly what is written.** The dialog recomputes the count from the
+  chosen format, options and current filter, states included/excluded archived rows and in-flight
+  holds, disables Export for an empty selection, and ships one format line per choice (CSV one row
+  per closure with limited fields; JSONL full records for tooling; HTML self-contained). Transcript
+  excerpts default **off** for CSV/HTML and are stated next to the summary; JSONL keeps its
+  full-record purpose and makes the excerpt choice explicit.
+- **Archive inclusion is a real union.** "Include archived records" collects active and archived
+  matches for the same source/kind/session/search in every period (the archive period itself is
+  archive-only, so unchecking it leaves nothing to write and Export disables). The fixed 365-day
+  claim is gone: the archive window is a deployment setting. "Re-importable" is gone while no
+  importer ships.
+- **Determinism is stated exactly.** Same records, options and export time produce a byte-identical
+  file (schema 2); the file carries a plain-language summary in addition to its versioned header,
+  and the dialog says so rather than promising time-independent bytes.
+- **In-flight rows are held back and said to be held back.** An answer the work has not acknowledged
+  is never exported as a resolution; the dialog states the count it holds back.
 
 ### Deferred Decisions
 
-- **A host-side acknowledgement/outcome filter** — the register displays acknowledgement per row but
+- **A host-side acknowledgement/outcome filter** — History displays acknowledgement per row but
   cannot query by it beyond the rows already loaded. *Seam:* the query vocabulary's structured
   filters; adding one changes the query, not the read model.
+- **An outcome filter control** — the derivation supports the four outcome buckets and the query
+  carries the field, but the filter band does not expose a control yet. *Seam:* the same band and
+  filter model; adding the control changes the surface, not the read.
 - **A dedupe-key lookup ("has this come up before?")** — the record keeps its dedupe key, so a lookup
   can be added without a schema change. *Seam:* the same register index the filters query.
 - **Copying the filtered rows as TSV and printing the filtered view** — non-file conveniences over the

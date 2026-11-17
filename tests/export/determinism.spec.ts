@@ -113,7 +113,7 @@ describe('determinism', () => {
   })
 
   it('pins the contract constants: export schema, columns, key orders', () => {
-    expect(EXPORT_SCHEMA_VERSION).toBe(1)
+    expect(EXPORT_SCHEMA_VERSION).toBe(2)
     expect(CSV_COLUMNS).toEqual([
       'resolvedAt', 'sessionTitle', 'sessionId', 'itemId', 'title', 'kind', 'severity', 'outcome',
       'decision', 'source', 'acknowledged', 'archived', 'excerpt', 'quote',
@@ -128,7 +128,7 @@ describe('determinism', () => {
     expect(JSONL_HEADER_KEYS).toEqual([
       'type', 'exportSchemaVersion', 'schemaVersion', 'pluginVersion', 'generatedAt', 'filterLabel',
       'recordCount', 'earlierRecordsPruned', 'includeArchive', 'includeExcerpts',
-      'archivedIncluded', 'archivedExcluded',
+      'archivedIncluded', 'archivedExcluded', 'summary',
     ])
   })
 
@@ -168,7 +168,8 @@ describe('determinism', () => {
     const options = fixedOptions({})
     const selection = selectExportRecords(fixtureRecords(), options)
     // Parse rather than count physical lines: embedded newlines live inside cells.
-    const csvRows = parseCsv(toCsv(fixtureRecords(), options)).length - 2
+    // Two comment rows (facts + plain summary), the column row, then data rows.
+    const csvRows = parseCsv(toCsv(fixtureRecords(), options)).length - 3
     const jsonlRows = toJsonl(fixtureRecords(), { ...options, format: 'jsonl' }).trimEnd().split('\n').length - 1
     const htmlRows = toHtml(fixtureRecords(), { ...options, format: 'html' }).match(/<article\b/gu)?.length ?? 0
     expect(csvRows).toBe(selection.records.length)

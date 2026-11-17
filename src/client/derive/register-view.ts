@@ -22,6 +22,7 @@
 import type {
   AcknowledgementEvidence,
   InboxQuery,
+  InboxSort,
   OpenItemKind,
   OpenItemRecord,
   ResolutionKind,
@@ -35,7 +36,12 @@ export type RegisterPeriod = 'today' | '7d' | '30d' | 'all' | 'archive'
 /** Source filter: by you, automatic, or everything (UI.md §4.6). */
 export type RegisterSource = 'all' | 'user' | 'detector'
 
-/** Outcome filter; in-flight rows are reached through `all` (or the band). */
+/**
+ * Outcome filter. It stays in the model because the export header and the
+ * per-session handoffs share it, but the History filter row no longer surfaces
+ * it: the You decided / Closed automatically split answers the same question
+ * better (PHASE-7 H2).
+ */
 export type RegisterOutcome = 'all' | 'acknowledged' | 'no-acknowledgement' | 'dismissed' | 'superseded'
 
 /** Kind filter; `all` keeps every kind. */
@@ -168,13 +174,35 @@ export function inFlightQueryOf(filters: RegisterFilters): InboxQuery {
   }
 }
 
-/** The Host query used only to read the archive count for the header line. */
-export function archivedCountQueryOf(filters: RegisterFilters): InboxQuery {
+/**
+ * The Host query for archived records matching the reader's other filters.
+ *
+ * There is deliberately no `since`: an archived record is *older* than the
+ * active window by definition, so applying the chosen period would always
+ * return nothing. Source, kind, session and search still apply, so "include
+ * archived records" means the same filter union in every period (H3).
+ * @param filters - current filters (period is ignored).
+ * @param extra - paging or limit overrides.
+ * @returns the query payload for the `register` endpoint.
+ */
+export function archivedUnionQueryOf(
+  filters: RegisterFilters,
+  extra: Pick<InboxQuery, 'cursor' | 'limit'> = {},
+): InboxQuery {
   return {
     status: 'archived',
+    ...(filters.source === 'all' ? {} : { sources: [filters.source] }),
+    ...(filters.kind === 'all' ? {} : { kinds: [filters.kind] }),
     ...(filters.sessionId === undefined ? {} : { scope: { sessionId: filters.sessionId } }),
-    limit: 1,
+    ...(filters.search.trim() === '' ? {} : { search: filters.search.trim() }),
+    ...(extra.limit === undefined ? {} : { limit: extra.limit }),
+    ...(extra.cursor === undefined ? {} : { cursor: extra.cursor }),
   }
+}
+
+/** The Host query used only to read the archive count for the header line. */
+export function archivedCountQueryOf(filters: RegisterFilters): InboxQuery {
+  return archivedUnionQueryOf(filters, { limit: 1 })
 }
 
 /**
@@ -318,21 +346,42 @@ export function detectorCodeOf(record: OpenItemRecord): string | undefined {
 }
 
 /** Detector copy key families the UI knows how to phrase. */
-export type DetectorFamily = 'approval' | 'goal' | 'task' | 'question' | 'session' | 'other'
+export type DetectorFamily =
+  | 'approval'
+  | 'goal'
+  | 'task'
+  | 'question'
+  | 'session'
+  | 'cap'
+  | 'superseded'
+  | 'duplicate'
+  | 'expired'
+  | 'other'
 
 /**
  * Classify a detector code into a phrase family. The raw code is always shown
  * beside the phrase, so an unknown detector stays auditable instead of silent.
+ *
+ * The `prose-gate:` / `user/message:` closures added in Phase 6 are named
+ * families too: History is where a reader audits an automatic closure, and
+ * "closed by a detector" must not hide *why* a suggestion went away (H5).
  * @param code - detector code from the closure resolution.
  * @returns the copy family.
  */
 export function detectorFamilyOf(code: string | undefined): DetectorFamily {
   if (code === undefined) return 'other'
-  if (code.startsWith('approval/')) return 'approval'
-  if (code.startsWith('goal/')) return 'goal'
-  if (code.startsWith('team/') || code.startsWith('task/')) return 'task'
-  if (code.startsWith('user-questions') || code.startsWith('question/')) return 'question'
-  if (code.startsWith('session/')) return 'session'
+  const normalized = code.toLowerCase()
+  if (normalized === 'prose-gate:duplicate-of-promoted') return 'duplicate'
+  if (normalized === 'prose-gate:expired-unreviewed') return 'expired'
+  // The cap code ends in `superseded-by-cap`; it must resolve before the
+  // generic supersede family, exactly like the Review decay notice.
+  if (normalized.endsWith('superseded-by-cap')) return 'cap'
+  if (normalized.includes('superseded')) return 'superseded'
+  if (normalized.startsWith('approval/')) return 'approval'
+  if (normalized.startsWith('goal/')) return 'goal'
+  if (normalized.startsWith('team/') || normalized.startsWith('task/')) return 'task'
+  if (normalized.startsWith('user-questions') || normalized.startsWith('question/')) return 'question'
+  if (normalized.startsWith('session/')) return 'session'
   return 'other'
 }
 
@@ -432,6 +481,44 @@ export function sortRegisterItems(records: readonly OpenItemRecord[]): readonly 
     if (left.id === right.id) return 0
     return left.id < right.id ? -1 : 1
   })
+  return sorted
+}
+
+/**
+ * The register comparator for one explicit wire order (`InboxSort`).
+ *
+ * A settled record has no pending urgency, so `urgency` and `newest` are the
+ * same order here: settlement time descending, then id. `oldest` is the same
+ * timestamp ascending, then id. Every branch is total.
+ * @param left - first record.
+ * @param right - second record.
+ * @param sort - explicit order.
+ * @returns negative when `left` sorts first.
+ */
+export function compareRegisterSort(
+  left: OpenItemRecord,
+  right: OpenItemRecord,
+  sort: InboxSort,
+): number {
+  const leftAt = registerTimestampOf(left)
+  const rightAt = registerTimestampOf(right)
+  if (sort !== 'oldest' && leftAt !== rightAt) return rightAt - leftAt
+  if (sort === 'oldest' && leftAt !== rightAt) return leftAt - rightAt
+  return left.id.localeCompare(right.id)
+}
+
+/**
+ * Sort register rows by an explicit wire order.
+ * @param records - rows after filtering.
+ * @param sort - explicit order (defaults to the register's newest-settlement order).
+ * @returns a new, totally ordered array.
+ */
+export function sortRegisterItemsBy(
+  records: readonly OpenItemRecord[],
+  sort: InboxSort = 'newest',
+): readonly OpenItemRecord[] {
+  const sorted = [...records]
+  sorted.sort((left, right) => compareRegisterSort(left, right, sort))
   return sorted
 }
 
@@ -607,6 +694,22 @@ export function outcomeKey(outcome: RegisterOutcome):
   }
 }
 
+/**
+ * Whether anything *except* the period narrows the history: source, kind,
+ * outcome, search or a session. The period has its own, truthful empty copy
+ * ("Nothing closed in the last 30 days"), so it must not masquerade as a
+ * filter that found nothing (PHASE-7 H2).
+ * @param filters - current filters.
+ * @returns true when the reader narrowed beyond the period.
+ */
+export function isNarrowed(filters: RegisterFilters): boolean {
+  return filters.source !== 'all'
+    || filters.kind !== 'all'
+    || filters.outcome !== 'all'
+    || filters.search.trim() !== ''
+    || filters.sessionId !== undefined
+}
+
 /** Whether the filters differ from the initial ones (drives the Clear control). */
 export function isFiltered(filters: RegisterFilters): boolean {
   return filters.period !== INITIAL_REGISTER_FILTERS.period
@@ -615,6 +718,33 @@ export function isFiltered(filters: RegisterFilters): boolean {
     || filters.outcome !== 'all'
     || filters.search.trim() !== ''
     || filters.sessionId !== undefined
+}
+
+/** One side of the journal split: rows the reader closed, and rows a check closed. */
+export interface RegisterSides {
+  /** Closed by the reader (answered, dismissed, reopened-then-closed). */
+  readonly user: readonly OpenItemRecord[]
+  /** Closed automatically by a detector (superseded, capped, expired, …). */
+  readonly auto: readonly OpenItemRecord[]
+}
+
+/**
+ * Split journal rows by who closed them (PHASE-7 H1).
+ *
+ * The order inside each side is the register's stable order, so the two
+ * sections together are still newest-first per side, and the day grouping
+ * inside each side is unchanged.
+ * @param records - rows for the current filter, already filtered and sorted.
+ * @returns the two sides.
+ */
+export function splitRegisterItems(records: readonly OpenItemRecord[]): RegisterSides {
+  const user: OpenItemRecord[] = []
+  const auto: OpenItemRecord[] = []
+  for (const record of records) {
+    if (filterSourceOf(record) === 'detector') auto.push(record)
+    else user.push(record)
+  }
+  return { user, auto }
 }
 
 /**
@@ -672,5 +802,44 @@ export function exportSummaryOf(
     inFlight: inFlightRecords.length,
     archived: items.filter(record => record.retention.class === 'archived').length,
     earlierRecordsPruned,
+  }
+}
+
+/** The exact preview of one export request (PHASE-7 H3). */
+export interface ExportPreview {
+  /** Records the file will contain: the active matches, plus archive on request. */
+  readonly included: number
+  /** Archived records the file will contain. */
+  readonly archivedIncluded: number
+  /** Archived records the current options leave out. */
+  readonly archivedExcluded: number
+  /** In-flight answers that cannot be in the file until acknowledged. */
+  readonly inFlight: number
+}
+
+/**
+ * Count exactly what an export request will write.
+ *
+ * The counts come from the same two populations the collector reads — the
+ * active matches and the archive matches for the current filter — so the
+ * preview cannot promise a number the file does not deliver. Formats never
+ * change the count: all three encode the same result set.
+ * @param active - exportable active matches for the current filter.
+ * @param archived - exportable archived matches for the current filter.
+ * @param inFlight - answers still waiting on a session.
+ * @param includeArchive - whether the archive option is on.
+ * @returns the preview counts.
+ */
+export function exportPreviewOf(
+  active: number,
+  archived: number,
+  inFlight: number,
+  includeArchive: boolean,
+): ExportPreview {
+  return {
+    included: active + (includeArchive ? archived : 0),
+    archivedIncluded: includeArchive ? archived : 0,
+    archivedExcluded: includeArchive ? 0 : archived,
+    inFlight,
   }
 }

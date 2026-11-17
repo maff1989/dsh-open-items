@@ -12,14 +12,12 @@ This folder holds two kinds of documentation, deliberately kept apart:
    [client-foundation.md](client-foundation.md): how to build, install, verify and operate the
    plugin.
 
-The repository root holds the **design packet**: `DESIGN.md`, `UI.md`, `PLAN*.md`,
-`OPEN-ITEMS.md`, `GAP-ANALYSIS.md`, `ACCEPTANCE-rc2.md`, `REVIEW-rc1.md` and `research/`;
-the release evidence and change history live in this package as `VERIFY.md` and
-`CHANGELOG.md`. That packet is the *record of how* — implementation mechanics, measured evidence,
-release gates, dated decisions. This corpus is the *statement of what* — the design a reader
-should understand before touching either. Where the two differ, the packet is history and this
-corpus is intent; reconcile by amending this corpus deliberately, never by silently copying a
-packet claim forward.
+The release evidence and change history live beside this folder as `VERIFY.md` and `CHANGELOG.md`;
+the implementation mechanics live in the code and in the operator documentation listed above. This
+corpus is the *statement of what* — the design a reader should understand before touching either.
+Where a document and the code differ, decide which is intended and amend the other deliberately:
+never copy an implementation claim into the corpus unexamined, and never let a spec quietly stop
+matching behaviour.
 
 ## Map
 
@@ -43,21 +41,21 @@ packet claim forward.
 
 - **New to the project:** ARCHITECTURE → CONTEXT_MAP → UBIQUITOUS_LANGUAGE → the context you
   are about to work in → its specs.
-- **Implementing a capability:** its spec (acceptance criteria first), then the owning
-  context's invariants, then the packet's DESIGN/UI section for mechanics and the schemas in
+- **Implementing a capability:** its spec (acceptance criteria first), then the owning context's
+  invariants, then the code and the operator documents for mechanics, and the schemas in
   `src/shared/`.
 - **Reviewing a change:** the spec the change implements; if it changes a contract in
   CONTEXT_MAP, the map must change with it.
-- **Looking for a decision's rationale:** the ADR index in the owning context; if it is not
-  there, the packet's decision log.
+- **Looking for a decision's rationale:** the ADR index in the owning context; if it is not there,
+  `CHANGELOG.md` and the plan folder (`.plans/ux-remediation/`) record the history.
 
 ## Conventions
 
 ### Intent-first, and no status markers
 
 This corpus describes the intended design. It does **not** track release status: there is no
-release-status label (built / not built / hidden / planned) on a capability. Status lives where
-it belongs — `CHANGELOG.md`, `VERIFY.md`, the plan and the decision log in the packet.
+release-status label (built / not built / hidden / planned) on a capability. Status lives where it
+belongs — `CHANGELOG.md`, `VERIFY.md` and the plan folder (`.plans/ux-remediation/`).
 
 Where the implementation has not caught up with the intent, the design is still stated, and
 the gap is named as a design deferral in the spec's **Deferred Decisions** or as an explicit
@@ -94,8 +92,8 @@ value.
 
 - Every document carries a **Date** and, where relevant, its **Context(s)**.
 - Behaviour over implementation: no file paths and no code snippets in specs. CONTEXT.md may
-  name the contract or seam a context is reached through; the packet and the code own the
-  mechanics.
+  name the contract or seam a context is reached through; the code and the operator documents own
+  the mechanics.
 - Prefer stating a rule and its reason over enumerating a list of cases that will go stale.
 - Relative links only; check that they resolve.
 - When a document disagrees with the code, decide which is right: if the code is intended,

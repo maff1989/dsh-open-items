@@ -3,16 +3,19 @@
 **Context(s):** Surfaces · **Date:** 2026-11-15
 
 > Intent spec. It states what the capability is for and what it must do; it does not describe
-> files, functions or snippets. The design packet and the code own mechanics.
+> files, functions or snippets. The code and the operator documents own the mechanics.
 
 ## Definitions
 
 Canonical meanings are in [UBIQUITOUS_LANGUAGE.md](../../../UBIQUITOUS_LANGUAGE.md). Every term
 this spec relies on:
 
-- **Card** — the surface attached to the `open_items` tool row: the item as it was raised, answerable
-  in place. One card per tool call, at the row of the call that raised it; the call is the card's
-  identity, and an item raised by a different call is never answerable here.
+- **Card / raise card** — the in-session seat for a Turn's raised items. The **raise card** renders
+  at the Turn tail, beneath the closing prose and outside the collapsible Tool group, and answers
+  the Turn's plugin-owned items one decision at a time with a pager and a receipt. The **tool-row
+  card** at the `open_items` call is the durable replay and pointer: a receipt for a settled record,
+  a pointer for an open one, and a live fallback only when the host publishes no turn-tail seat.
+  Neither seat offers a live control for a record whose live control the other seat holds.
 - **Raise snapshot** — the durable, bounded description of the raised items carried by the tool
   result (identity, kind, initial state, title, preview, options, version, reply descriptor). It is
   what a transcript row can always render, including years after the raise.
@@ -42,25 +45,26 @@ this spec relies on:
   sent or recorded, as the host returned it for that attempt. A later rendering — a replayed row, a
   remounted card, another surface — may state only what the durable record proves. *Recorded* is
   shown only when the outcome received was recorded; where the record cannot tell an applied answer
-  from one that was only recorded, the honest rendering is the neutral in-flight state **waiting on
-  the work**, never "applied" or "sent to session".
+  from one that was only recorded, the honest rendering is the neutral in-flight state **Waiting on
+  the agent**, never "applied" or "sent to session".
 - **Conflict** — a compare-and-set mismatch on an item transition: another writer (often the model
   resolving the item from the conversation) changed the item after the card read it. Unlike the
   settings write, an item transition does not hand back the live record as a value: the write is
   refused with a named conflict, the card shows the recovery copy and re-reads the item, and the
   next attempt acts on the version actually shown.
-- **Panel** — the per-session right-panel tab: what *this* conversation still owes the user. It has
-  a header filter row (All / Needs you / Waiting on the agent), the section lists it filters, a
-  Candidates hand-off row, and a collapsed Resolved-here disclosure. Its session scope is
+- **Panel** — the per-session right-panel digest: what *this* conversation still owes the user. It
+  states this chat's open count and the cross-session total, keeps Needs-you and Waiting-on-the-agent
+  bands, a Review hand-off row, a collapsed History-here disclosure and a session-scoped page
+  doorway. It has no search, no filter row and no paging beyond Show more, and its session scope is
   structural — it is handed one session and can list no other.
 - **Tab visibility** — whether the panel's tab is on screen. A collapsed or hidden panel must not
   read or poll; a visible one may.
-- **Needs you / waiting on the work / resolved here** — the panel's three section groupings, shown
-  after its filter row. Needs you uses the published predicate; *waiting on the work* is the
-  `awaiting` state (the user has answered and the session has not acted yet); *resolved here* is
-  this session's active resolutions, newest first, inside a collapsed disclosure by default.
+- **Needs you / Waiting on the agent / history here** — the panel's bands and disclosure. Needs you
+  uses the published predicate; *Waiting on the agent* is the `awaiting` state (the user has
+  answered and the session has not acted yet); *History here* is this session's active resolutions,
+  newest first, inside a collapsed disclosure by default.
 - **Candidate** — an inferred item of the candidate tier. In-session it is review-only: the card and
-  panel point to the Candidates section; neither answers it.
+  panel point to the Review section; neither answers it.
 - **Live ask / mirrored approval** — a harness question or approval currently pending in a session,
   whose answer surface is the harness's own card. In every Open Items surface that ask is
   hand-off-only.
@@ -71,7 +75,7 @@ this spec relies on:
 - **Reveal** — focusing the transcript row that belongs to an item. It is best effort: the row may be
   folded, windowed out or gone, and the surface must never promise a scroll position.
 - **Handoff** — leaving the card/panel for the surface that owns the answer or the history: the
-  inbox detail, the Candidates section, or the session's own ask card.
+  page's detail, the Review section, the History section, or the session's own ask card.
 - **Confirmed wake** — the user's explicit consent to resume a cold session and spend a turn, given
   only after the surface has stated that cost. Any path that would resume a cold session needs it —
   a delivered message **and** the settle of a continued ask — and no surface suppresses the wake
@@ -80,9 +84,10 @@ this spec relies on:
 
 ## Constraints
 
-- **Only its own call's items are answerable.** A card answers only items whose recorded call is the
-  call the card renders. Another call's item, another session's item, or a live ask the card does not
-  own is never answerable there.
+- **Only its own Turn's items are answerable.** The raise card answers only items whose recorded
+  Turn is the Turn it is seated in; the tool-row card answers nothing and replays only its own
+  call's record. Another Turn's item, another session's item, or a live ask the seat does not own is
+  never answerable there.
 - **The snapshot is a fallback, never the truth.** The card hydrates by item id on mount and after
   its own write; the newer version wins. A settled, dismissed, superseded, closed or otherwise
   unanswerable record renders a receipt even when the snapshot still says `open`.
@@ -94,22 +99,22 @@ this spec relies on:
 - **Claims never merge, and durable claims are narrower.** The immediate result of a write may say
   applied, sent or recorded, and a failure names its reason. A rendering after a reload or replay
   states only what the durable record proves: where the record cannot distinguish an applied answer
-  from one that was only recorded, the card shows the neutral in-flight state **waiting on the
-  work**. "Applied" and "sent to session" are never used for a record-only outcome, and *recorded*
+  from one that was only recorded, the card shows the neutral in-flight state **Waiting on the
+  agent**. "Applied" and "sent to session" are never used for a record-only outcome, and *recorded*
   is never inferred from a delivery state.
 - **No silent loss.** A failed write keeps the item and its controls, states the reason, and offers
   Retry. A named conflict refusal says the item changed elsewhere; the card re-reads the item from
   the host and shows the winning answer when it exists.
 - **The card never throws.** Unreadable, absent or older card data degrades to the recorded generic
   row plus one note; an error result renders as an error row; nothing here disappears silently.
-- **In-session bounds.** At most five items are printed per card; the remainder collapse to a count
-  and a link to the inbox. Titles and previews are bounded and markdown-projected; the payload is
-  versioned and carries ids and enumerated values only, because a transcript entry is retained.
+- **In-session bounds.** The raise card shows one decision at a time with a pager; the tool-row
+  pointer prints at most five rows and collapses the remainder to a count and a link to the page.
+  Titles and previews are bounded and markdown-projected; the payload is versioned and carries ids
+  and enumerated values only, because a transcript entry is retained.
 - **The panel is session-scoped by construction.** It may render only records whose session is the
   session it was handed; anything else is dropped. It has no cross-session list, no search, no bulk
-  actions and no paging beyond Show more; its one filter row (All / Needs you / Waiting on the
-  agent) narrows its own sections, candidates appear as a hand-off row rather than as rows, and
-  Resolved here is a collapsed disclosure.
+  actions and no parallel filter row; candidates appear as a Review hand-off row rather than as
+  rows, Waiting on the agent is its own band, and History here is a collapsed disclosure.
 - **The panel is cheap when closed.** No read and no poll while the tab is hidden; a read on the
   visible edge and on mount-while-visible; focus and carrier-reset re-reads are gated on visibility.
 - **A restored panel is cold.** Identity and expanded state survive a reload; data does not. First
@@ -154,17 +159,18 @@ still owe me?* — which neither the cross-session page nor the transcript row a
 
 Two session-scoped surfaces, each with a different job and neither competing with the other.
 
-The **card** appears at the `open_items` tool row, at raise time, and answers the item there: it
-renders the raise snapshot, hydrates the live record by id and version, writes through the one
-delivery path, and collapses to a receipt. It is a view of a durable item — a replayed or remounted
-card shows the receipt, never a live control for something already settled.
+The **raise card** appears at the Turn tail as the raise happens — beneath the closing prose and
+outside the collapsible Tool group — and answers the Turn's items one decision at a time: it renders
+the raise snapshot, hydrates each live record by id and version, writes through the one delivery
+path, and collapses to a receipt. The same item's tool row remains a durable replay and pointer, and
+falls back to a live control only when the host publishes no turn-tail seat. A replayed card shows
+the receipt, never a live control for something already settled.
 
-The **panel** is the conversation's standing list: an All / Needs you / Waiting on the agent filter
-row over Needs you, waiting on the work, and resolved here — this session only — plus a Candidates
-hand-off row and a collapsed Resolved-here disclosure, with a footer that states the cross-session
-total and a doorway to the inbox filtered to the session. It answers tool-raised items in place
-through the same write path, hands live asks back to the card that owns them, and opens the
-session's history through the register.
+The **panel** is the conversation's digest: this chat's open count and the cross-session total,
+Needs-you and Waiting-on-the-agent bands, a Review hand-off row, a collapsed History-here disclosure
+and a session-scoped page doorway. It answers plugin-owned items in place through the same write
+path, hands live asks back to the card that owns them, and opens the session's History through the
+page.
 
 When the model and the user race — the model resolving from the conversation while the user clicks
 in a surface — compare-and-set decides, and the loser is told honestly what happened and which
@@ -197,10 +203,10 @@ action; several assertions about that action are fine, a second action is a seco
 ```
 Given the agent calls open_items with 7 items while the user is reading the session "Mock query builder"
       the first 5 items are decisions with the options "Corporate registry" and "Public npm"
-When  the tool result commits and its row renders
-Then  the card appears at that row with a count of 7 raised items
-      it prints the first 5 items with kind, title and options, and states "and 2 more" with a link
-      to the inbox
+When  the tool result commits and the Turn completes
+Then  the raise card appears beneath the Turn's closing prose with a pager reading "1 of 7"
+      it shows one decision at a time with kind, title and options, and the pager moves to the next
+      the tool-row pointer prints the first 5 rows and states "and 2 more" with a link to the page
 ```
 
 ```
@@ -235,7 +241,7 @@ Then  the receipt says the answer was saved and that the agent will see it when 
 Given a replayed card whose durable record shows a completed answer attempt that the record cannot
       distinguish as applied or only recorded
 When  the user reopens the conversation
-Then  the card renders the neutral in-flight state "waiting on the work"
+Then  the card renders the neutral in-flight state "Waiting on the agent"
       it never states "Applied" or "Sent to session", and it does not show "Recorded" because this
       rendering received no such outcome
 ```
@@ -263,11 +269,11 @@ Given the session "Mock query builder" has 2 structural items that need the user
       the work, 2 unconfirmed candidates and 4 resolved items, and the install's global Needs-you
       count is 7
 When  the user opens the session's Open items panel tab
-Then  the panel header offers the All / Needs you / Waiting on the agent filter row
-      the panel lists 2 Needs you rows, 1 Waiting on the agent row, and a collapsed "Resolved here · 4"
-      disclosure, and a Candidates hand-off row offers to review the 2 candidates without listing
+Then  the panel states 2 open in this chat and 7 open across all sessions
+      the panel lists 2 Needs you rows and 1 Waiting on the agent row, and a collapsed "History here · 4"
+      disclosure, and a Review hand-off row offers to review the 2 suggestions without listing
       them as Needs you
-      its footer states that 7 are open across all sessions and offers the session-filtered inbox
+      its footer offers the session-filtered page
       a record belonging to another session is not rendered in any section
 ```
 
@@ -310,36 +316,53 @@ Then  it renders the recorded generic result with a note that this surface canno
 Given the session has a live blocking question whose answer surface is the harness's own card
 When  the user activates the panel row's "Answer in chat"
 Then  the harness's own question card is revealed and focused if it exists
-      if it cannot be revealed, the panel opens the inbox detail for the item instead
+      if it cannot be revealed, the panel opens the page's detail for the item instead
       the panel never renders a second answer control for that item
 ```
 
 ## Design Decisions
 
-- **The tool row is the only in-session seat for a card.** A transcript row is per-call, additive and
-  arbitrarily interactive; a turn-tail, composer or custom chat-node seat would either miss a raise
-  made mid-turn or require writing the session log. The card is a rendering of a durable event and a
-  durable item, so absence from the screen never means absence from the system.
+- **Two in-session seats, two jobs (2026-11-16).** The **live raise card** renders at
+  `conversation.chat.turnTail` — beneath the Completed Turn's closing prose, outside the collapsible
+  Tool group — reading only the `open_items` results that belong to that Turn. The **tool row** stays
+  registered at `tool.call.toolview` as the durable replay and pointer: a settled record renders its
+  receipt, an open one a compact pointer, and neither offers a second live answer control. This
+  supersedes the first design's "tool row is the only seat", which hid the raise inside a collapsed
+  Tool group at exactly the moment the user was reading; the host provides the turn-tail seat, the
+  Turn association and the read of its own Turn's results. See
+  [ADR 002](../adrs/002-turn-tail-raise-seat.md). If the seat is absent in a host build, the
+  fallback is the tool-row pointer plus the panel/page — never a vanished raise.
 - **The card is a view, not a copy, and hydration decides.** Rendering the raise snapshot first keeps
   a replayed transcript readable; hydrating by id and preferring the newer version keeps it honest. A
   settled record always wins over a snapshot that says open — this is the rule that makes "replay
   shows the receipt" a contract rather than a best effort. The receipt also distinguishes the
   immediate outcome from the durable claim: only the rendering that received an outcome may state
   applied, sent or recorded; a later rendering states what the record proves, or the neutral
-  waiting-on-the-work state.
+  Waiting-on-the-agent state.
 - **Answering from a card is delivery.** A transcript card is a post-hoc raise; it cannot own a
   live request's own answer channel, so its write is a message the agent sees at its next step,
   with the delivery claims the reply contract publishes. The host validates the requested track and
   may downgrade it; the card renders whatever came back.
+- **Dismiss is a register action, not a message (2026-11-16).** The card's Dismiss is the item's
+  dismiss action, never a reply payload, and it offers the same Undo the page offers. Sending a
+  dismissal through the reply route is a defect: the host refuses it, and the rendered refusal
+  would blame the harness for the surface's mistake.
+- **A card renders the wake the host reported (2026-11-16).** When a reply comes back recorded
+  rather than delivered because the session was idle and the wake was not confirmed, the card shows
+  the host's note and the saved wording — never applied or sent — and offers the explicit
+  send/resume action. The same rule binds the panel.
+- **Replay never takes focus (2026-11-16).** A replayed card renders its receipt and its controls
+  without mounting a focused text editor; an editor appears only after the user explicitly opens
+  it. Reopening an old conversation must not move the reader's focus or scroll.
 - **One attempt identity for one action, and a retry is a new attempt.** A delivery id minted at the
   first click collapses a double click and a lost response into one durable attempt. Retrying an
   attempt that failed mints a new identity, because the failed attempt is a closed record: replaying
   it would either duplicate work or misstate what happened.
-- **The panel is a scope, not a smaller inbox.** It is handed a session and renders only that
-  session's records: one filter row over three section groupings, a Candidates hand-off row, a
-  collapsed Resolved-here disclosure — no search, no bulk actions, no paging beyond Show more. Its
-  footer count is the global count from the probe, so the panel can never invent a different meaning
-  of "open".
+- **The panel is a digest, not a smaller inbox.** It is handed a session and renders only that
+  session's records: this-chat and cross-session totals, Needs-you and Waiting-on-the-agent bands,
+  a Review hand-off row, a collapsed History-here disclosure and the page doorway — no search, no
+  filter row, no bulk actions, no paging beyond Show more. Its cross-session count comes from the
+  same snapshot as the page, so the panel can never invent a different meaning of "open".
 - **The non-duplication rule is ownership, not preference.** Tool-raised items are answerable in the
   panel because the panel's write is the same route and guards as the card. A live ask is hand-off
   only, because the harness card owns the request; rendering a second Allow/Deny would be two
@@ -351,6 +374,28 @@ Then  the harness's own question card is revealed and focused if it exists
 - **Reveal is best effort, handoff is guaranteed.** The transcript belongs to the harness; the panel
   can focus a row when the anchor exists and otherwise falls back to the inbox detail, and it never
   promises a scroll it cannot deliver.
+
+### Phase 5 in-session decisions (2026-11-16)
+
+- **One decision at a time.** The raise card shows a compact header and a pager over the Turn's raised
+  items; answering advances or collapses to a receipt, and the card never renders a wall of forms.
+  The text editor appears only after the reader asks for it — a replayed transcript never steals
+  focus.
+- **The panel is the session's digest.** It states this chat's open count and the cross-session total,
+  renders rows with the shared queue row (mark **and** words, title, kind, age, honest delivery label),
+  keeps a *Waiting on the agent* band, a *Review* hand-off row and a collapsed *History here*
+  disclosure, and has no search. Its footer hands off to the page **carrying the session scope**. It
+  is not a smaller page and does not duplicate the page's filter model.
+- **A live harness ask is never answered from either in-session seat.** Approvals, questions and plan
+  reviews render as a pointer with one action that reveals the native card (or opens the page's
+  expired path), and the copy says who owns the request.
+- **Claims come from observed evidence, everywhere.** A recorded or unknown answer is rendered as
+  saved/waiting, never applied; the host's unconfirmed-wake note is rendered; each surface shows one
+  claim per action. The shared answer signal disarms the other mounted surfaces for a settled record
+  (the raised card, the panel and the page all agree).
+- **The raise is visible as it happens, not only in the scrollback.** The turn-tail card is the
+  in-conversation signal; a transient raise toast, if a surface adds one, is dismissible,
+  non-focus-stealing and never repeats a claim.
 
 ### Deferred Decisions
 
@@ -391,7 +436,7 @@ Then  the harness's own question card is revealed and focused if it exists
 
 ## Out of Scope
 
-- The page and its sections: [inbox-page.md](inbox-page.md); the register and export:
+- The page and its sections: [inbox-page.md](inbox-page.md); History and export:
   [resolved-register-and-export.md](resolved-register-and-export.md).
 - The answer matrix, delivery tracks, evidence and refusal semantics — published by Answering &
   Delivery; these surfaces render the outcome and never choose the track.

@@ -27,10 +27,10 @@ import {
 } from './fixtures'
 import { firstDifference, lineCount, matchGolden, parseCsv } from './helpers'
 
-/** Data rows of a CSV export, without the comment and column rows. */
+/** Data rows of a CSV export, without the facts/summary comments and the column row. */
 function dataRows(records = fixtureRecords(), overrides = {}) {
   const text = toCsv(records, fixedOptions({ format: 'csv', ...overrides }))
-  return parseCsv(text).slice(2)
+  return parseCsv(text).slice(3)
 }
 
 describe('toCsv', () => {
@@ -40,23 +40,40 @@ describe('toCsv', () => {
     expect(actual, `CSV differs from golden at offset ${String(firstDifference(actual, golden))}`).toBe(golden)
   })
 
-  it('puts one comment row, one column row and one row per resolution', () => {
+  it('puts two comment rows, one column row and one row per resolution', () => {
     const text = toCsv(fixtureRecords(), fixedOptions({ format: 'csv' }))
     const rows = parseCsv(text)
-    expect(rows[0]?.[0]).toMatch(/^# dsh-open-items register export/)
-    expect(rows[1]).toEqual([...CSV_COLUMNS])
-    expect(rows).toHaveLength(2 + 6)
+    expect(rows[0]?.[0]).toMatch(/^# dsh-open-items history export/)
+    expect(rows[2]).toEqual([...CSV_COLUMNS])
+    expect(rows).toHaveLength(3 + 6)
     // LF-only, trailing LF, and a physical line count above the row count is
     // expected: embedded newlines stay inside quoted cells.
     expect(text.endsWith('\n')).toBe(true)
     expect(text.includes('\r')).toBe(false)
-    expect(lineCount(text)).toBeGreaterThan(2 + 6)
+    expect(lineCount(text)).toBeGreaterThan(3 + 6)
+  })
+
+  it('leads with a plain-language summary a reader can use without the columns', () => {
+    const text = toCsv(fixtureRecords(), fixedOptions({ format: 'csv' }))
+    const summary = parseCsv(text)[1]?.[0] ?? ''
+    expect(summary.startsWith('# This file lists 6 closed records from 30 days · all sources')).toBe(true)
+    expect(summary).toContain('exported 2026-11-13 23:45 UTC')
+    expect(summary).toContain('1 archived record left out')
+    expect(summary).toContain('transcript text included')
+    expect(summary).toContain('nothing was pruned so this file is complete')
+    expect(summary).toContain('Only settled records are listed')
+    // The summary is one cell too, and never repeats the jargon noun.
+    expect(parseCsv(text)[1]).toHaveLength(1)
+    expect(summary.toLowerCase()).not.toContain('register')
+
+    const included = parseCsv(toCsv(fixtureRecords(), fixedOptions({ format: 'csv', includeArchive: true })))[1]?.[0] ?? ''
+    expect(included).toContain('1 archived record included')
   })
 
   it('documents itself in the header comment', () => {
     const text = toCsv(fixtureRecords(), fixedOptions({ format: 'csv' }))
     const header = parseCsv(text)[0]?.[0] ?? ''
-    expect(header).toContain('exportSchema=1')
+    expect(header).toContain('exportSchema=2')
     expect(header).toContain('storeSchema=3')
     expect(header).toContain('plugin=0.1.0')
     expect(header).toContain('generatedAt=2026-11-13T23:45:00.000Z')
@@ -78,7 +95,7 @@ describe('toCsv', () => {
     for (const row of dataRows()) {
       expect(row[0]).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
     }
-    expect(parseCsv(toCsv(fixtureRecords(), fixedOptions({ format: 'csv' })))[2]?.[0])
+    expect(parseCsv(toCsv(fixtureRecords(), fixedOptions({ format: 'csv' })))[3]?.[0])
       .toBe('2026-11-13T22:41:00.000Z')
   })
 
@@ -179,9 +196,10 @@ describe('toCsv', () => {
   it('publishes a valid empty file for an empty result set', () => {
     const text = toCsv([], fixedOptions({ format: 'csv' }))
     const rows = parseCsv(text)
-    expect(rows).toHaveLength(2)
+    expect(rows).toHaveLength(3)
     expect(rows[0]?.[0]).toContain('records=0')
-    expect(rows[1]).toEqual([...CSV_COLUMNS])
+    expect(rows[1]?.[0]).toContain('0 closed records')
+    expect(rows[2]).toEqual([...CSV_COLUMNS])
     expect(text.endsWith('\n')).toBe(true)
   })
 
@@ -211,7 +229,10 @@ describe('toCsv', () => {
     const first = toCsv(fixtureRecords(), fixedOptions({ format: 'csv' }))
     const second = toCsv(fixtureRecords(), later)
     // The only difference between two exports of the same filter is the
-    // header's generatedAt, which is by design.
-    expect(first.replace('2026-11-13T23:45:00.000Z', '2026-11-14T23:45:00.000Z')).toBe(second)
+    // header's generatedAt (facts row and summary), which is by design.
+    const normalized = first
+      .replaceAll('2026-11-13T23:45:00.000Z', '2026-11-14T23:45:00.000Z')
+      .replaceAll('2026-11-13 23:45 UTC', '2026-11-14 23:45 UTC')
+    expect(normalized).toBe(second)
   })
 })

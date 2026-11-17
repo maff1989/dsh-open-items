@@ -4,7 +4,7 @@
 contract · **Date:** 2026-11-15
 
 > Intent spec. It states what the capability is for and what it must do; it does not describe
-> files, functions or snippets. The design packet and the code own mechanics.
+> files, functions or snippets. The code and the operator documents own the mechanics.
 
 ## Definitions
 
@@ -137,7 +137,7 @@ re-adding a deleted item would make the delete action a lie.
 ## Solution
 
 Retention keeps the register honest instead of trimming it. The acknowledgement window resolves
-"waiting on the work" into "no acknowledgement observed" after a bounded wait, preserving the
+"Waiting on the agent" into "no acknowledgement observed" after a bounded wait, preserving the
 answer's resolution. After a year, a resolution loses its transcript-derived text but keeps the
 decision, the evidence, the acknowledgement and the dates. A hard resolved-record cap prunes
 only the oldest archived entries and raises a visible completeness flag. A live cap archives the
@@ -314,10 +314,13 @@ Then  the item is still present and still counted as needs you, because `stale` 
 
 ### Deferred Decisions
 
-- **The decay trigger policy.** The trigger policy — when, by what activity clock and per which
-  severity an item becomes `stale` and later the archived item state — is not decided. The seam
-  is the live-state vocabulary plus the retention sweep: a future policy is another transition in
-  the same sweep, and every predicate and read already handles the states.
+- **The decay trigger policy (live items).** The trigger policy — when, by what activity clock and
+  per which severity an item becomes `stale` and later the archived item state — is not decided.
+  The seam is the live-state vocabulary plus the retention sweep: a future policy is another
+  transition in the same sweep, and every predicate and read already handles the states. This is
+  not the candidate-suggestion expiry decided on 2026-11-16: that policy resolves an unreviewed
+  candidate and writes no archive state (see Capture's
+  [candidate tier](../../capture/specs/candidate-tier.md)).
 - **Whether a per-session live cap is needed.** The live cap is install-wide. A per-session cap
   would bound a single noisy conversation without touching the rest; the seam is the live-count
   by session plus the same archive transition.

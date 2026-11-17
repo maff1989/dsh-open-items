@@ -47,11 +47,13 @@ export function readyState(
 /** The actions a test can assert on, typed as mocks. */
 export interface FakeRegisterActions {
   setFilters: ReturnType<typeof vi.fn>
+  setSessionScope: ReturnType<typeof vi.fn>
   clearFilters: ReturnType<typeof vi.fn>
   select: ReturnType<typeof vi.fn>
   refresh: ReturnType<typeof vi.fn>
   loadMore: ReturnType<typeof vi.fn>
   reopen: ReturnType<typeof vi.fn>
+  previewExport: ReturnType<typeof vi.fn>
   collectForExport: ReturnType<typeof vi.fn>
   downloadArchive: ReturnType<typeof vi.fn>
   dismissNotice: ReturnType<typeof vi.fn>
@@ -74,6 +76,9 @@ export function fakeRegisterStore(initial: RegisterState): {
   })
   const actions: FakeRegisterActions = {
     setFilters,
+    setSessionScope: vi.fn((sessionId: string | undefined) => {
+      publish({ filters: { ...state.filters, sessionId } })
+    }),
     clearFilters: vi.fn(() => publish({ filters: INITIAL_REGISTER_FILTERS })),
     select: vi.fn((itemId: string | null) => publish({ selectedId: itemId })),
     refresh: vi.fn(async () => {}),
@@ -84,6 +89,16 @@ export function fakeRegisterStore(initial: RegisterState): {
       items: state.items.filter(item => item.id !== itemId),
       total: Math.max(0, state.total - 1),
     })),
+    previewExport: vi.fn(async () => {
+      const resolved = state.items.filter(record => record.state === 'resolved').length
+      const archivePeriod = state.filters.period === 'archive'
+      return {
+        ok: true as const,
+        active: archivePeriod ? 0 : resolved,
+        archived: archivePeriod ? Math.max(state.archived, resolved) : state.archived,
+        inFlight: state.inFlight.length,
+      }
+    }),
     collectForExport: vi.fn(async () => ({
       ok: true as const,
       records: state.items,

@@ -1,11 +1,6 @@
 # dsh-open-items
 
-**The cross-session inbox for decisions waiting on you.** A DeepSeek Harness plugin that keeps a durable register of the decisions, approvals, questions and blockers an agent session leaves open — so you can answer them from one place, days later, without reopening the chat.
-
-<!-- TODO(screenshot): hero shot — the Open items page: the Needs you list with an item's detail pane open.
-     Add the file under assets/screenshots/ and uncomment the line below.
-![The Open items page](assets/screenshots/open-items-page.png)
--->
+**One place for the decisions waiting on you.** A DeepSeek Harness plugin that keeps a durable register of the decisions, approvals, questions and blockers an agent session leaves open — so you can answer them from one place, days later, without reopening the chat.
 
 > **Status:** `0.1.0-rc.2` — release candidate, pre-1.0 · DeepSeek Harness `>=0.2.2-rc.1 <0.3.0` · Node.js `>=24.9.0` · MIT.
 > Local-first: items live under your `DSH_HOME`, never in the Session log, and nothing leaves the machine unless you configure and opt in to model-assisted extraction.
@@ -18,26 +13,23 @@ The transcript is a stream, but decisions are not. This plugin turns session evi
 
 A few principles shape it:
 
-- **Evidence first, guesses behind a gate.** Facts from the session log come first. An inferred prose decision only becomes a *candidate* you confirm or suppress, and nothing inferred counts as "Needs you" until you say it does.
+- **Evidence first, guesses behind a gate.** Facts from the session log come first. An inferred prose decision only becomes a *suggestion* you confirm or suppress, and nothing inferred counts as "Needs you" until you say it does.
 - **The register outlives the chat.** Items are durable and install-wide, not session-scoped: a session may be archived or deleted and the register still answers "what did I decide, and when?".
 - **Answers carry evidence.** Applied, sent, recorded and failed are distinct claims with distinct evidence. A reply is never "answered" because it was queued, and an approval is never "granted" because a message said so.
-- **The model is a guest.** The agent may declare items and read the inbox through one tool, but capture never depends on a model call, and the only egress path is opt-in and bounded.
+- **The model is a guest.** The agent may declare items and read open items through one tool, but capture never depends on a model call, and the only egress path is opt-in and bounded.
 - **Never corrupt the harness.** The plugin never writes plugin-defined events to the Session log, keeps its harness contact to public and duck-typed seams, and reports version skew instead of guessing.
 
 ## What it does
 
 - **Captures open loops from sessions** — blocked approvals, unanswered questions and plan reviews, interrupted turns, blocked goals, unsettled background jobs, and — inferred and confirm-first — prose decisions from the end of a turn and plans left unfinished.
-- **One inbox page** — **Needs you**, **Candidates**, **Snoozed** and **Resolved** sections; grouping by session or workspace; workspace and session filters; local search; cursor paging; an empty state that says what was scanned.
-- **Confirms, never guesses** — inferred items wait in **Candidates**. "It's an item" promotes one (correcting the inferred kind or title first, if you like); "Not an item" suppresses it for good.
-- **Answer in place** — choose an option, write a reply, allow once or deny. The answer travels on the strongest delivery track this harness supports, with applied / sent / recorded / failed outcomes and Retry.
-- **In-session card and per-session panel** — the `open_items` tool row renders a card hydrated from the item record, and the right-panel tab lists this chat's needs-you, waiting and resolved items, handing off to the session where it must.
-- **Resolved register and export** — each closure with its outcome, the delivery track and evidence where an answer travelled, and the acknowledgement when the session proved it; deterministic CSV, JSONL and self-contained HTML export of the current filter.
+- **One page for triage** — a flat urgency-first **Needs you** queue (blocking first, then severity, then longest waiting), **Review** for inferred suggestions, and **History** for the journal. Snoozed is a filter inside Needs you; grouping by session or workspace, a sort control, one filter band, whole-population search where the host supports it, a "new since last visit" chip, cursor paging, bulk dismiss/snooze and a shortcut sheet sit alongside it.
+- **Confirms, never guesses** — inferred items wait in **Review** as suggestions with their quote and turn. "It's an item" promotes one (correcting the guessed kind or title first, if you like); "Not an item" suppresses it for good; siblings from one turn can be decided as a group with per-item results.
+- **Answer in place** — choose an option, write a reply, allow once or deny. The answer travels on the strongest delivery track this harness supports, with applied / sent / recorded / failed outcomes and Retry; the next row is selected automatically so triage keeps moving.
+- **A deferral you can find again** — Snooze sets a stated return time; the row shows when it wakes, the filter carries a count, and a deferral can be changed, woken now or undone.
+- **In-session raise card, tool-row replay and panel digest** — the raise card appears at the Turn tail, beneath the closing prose and outside the Tool group, one decision at a time with a pager and a receipt; the tool row is the durable replay/pointer; the right panel is a digest of this chat's open count, the cross-session total, Waiting on the agent and a Review hand-off.
+- **History and export** — a two-half journal (**You decided** / **Closed automatically**) with the Waiting-on-the-agent band first, one filter band, an archive period, Reopen and Delete forever; each closure carries its outcome, delivery track and evidence where it travelled. Export previews exactly the population it writes and produces deterministic CSV, JSONL or self-contained HTML.
 - **Agent-facing tool** — `open_items` raise / list / resolve / dismiss, with subagent roll-up to the root conversation and a deliberately terse, bounded result.
-- **Settings** — model nudge (off by default), prose candidates (on), model-assisted extraction (off).
-
-<!-- TODO(screenshot): the in-session card at the tool row and the right-panel Open items tab.
-![The in-session card and right-panel tab](assets/screenshots/card-and-panel.png)
--->
+- **Settings → Open items capture** — three plain-language consent questions: model nudge (off by default), prose candidates (on), and model-assisted extraction (off, with the exact egress statement and whether this deployment configures it).
 
 ## Requirements
 
@@ -65,7 +57,7 @@ Then **restart the process that serves the GUI** (for example `dsh --profile web
 dsh --profile web --dump-config | grep -A8 open-items
 ```
 
-The durable store lives at `$DSH_HOME/storages/open_items/` (with `$DSH_HOME` defaulting to `~/.dsh`) and is created at activation. On startup the plugin scans recent sessions once, so the inbox may fill in over the first few moments.
+The durable store lives at `$DSH_HOME/storages/open_items/` (with `$DSH_HOME` defaulting to `~/.dsh`) and is created at activation. On startup the plugin scans recent sessions once, so the page may fill in over the first few moments.
 
 To remove the plugin, run `dsh plugin --profile web remove dsh-open-items` and restart. Your items are not deleted: they stay under `$DSH_HOME/storages/open_items/` and come back if you reinstall. Back up or reset the store with DSH stopped:
 
@@ -76,22 +68,24 @@ mv  "${DSH_HOME:-$HOME/.dsh}/storages/open_items"   "${DSH_HOME:-$HOME/.dsh}/sto
 
 ## Using it
 
-1. **Items appear from work you already did.** The plugin folds committed session events (a bounded startup backfill plus a periodic re-scan), reads declarations the agent makes through `open_items`, and — when enabled — infers candidates from the final message of a turn. An empty inbox explains what it scanned instead of looking broken.
-2. **Review.** Open **Open items** in the left navigation. Needs-you items are grouped by session (or workspace), ordered by severity and waiting time; low-priority FYI items sit in their own collapsed group. Candidates wait in their own tab, each with the quoted evidence and an inferred kind.
-3. **Confirm what is real.** "It's an item" promotes a candidate to a tracked item — correct the kind or title first if the inference was wrong. "Not an item" suppresses it permanently. Neither action is available to the model.
-4. **Answer.** Select an item and use its controls: an option, a sentence, **Allow once** / **Deny** for approvals (both behind a confirmation, because this is a permission decision, not a click). If the session is idle, the plugin asks before sending, because **sending resumes the session and spends a turn**; a running turn is steered instead.
-5. **Check what happened.** The row reports applied, sent, recorded ("saved, not sent") or a named failure with Retry. The item moves to **Resolved**, where the register records the delivery track, the evidence and whether the session acknowledged it.
-6. **Export when you need a record.** Filter the resolved register by period, source, kind, outcome and search, then export deterministic CSV, JSONL or a self-contained HTML page. The same filter produces the same bytes.
+1. **Items appear from work you already did.** The plugin folds committed session events (a bounded startup backfill plus a periodic re-scan), reads declarations the agent makes through `open_items`, and — when enabled — infers suggestions from the final message of a turn. An empty page explains what it scanned instead of looking broken.
+2. **Triage in Needs you.** Open **Open items** in the left navigation. The default queue is flat and urgency-first: blocking items first, then severity, then the longest wait; an explicit sort (urgency / longest waiting / newest) and grouping by session or workspace are reader choices. Low-priority FYI items sit in their own collapsed group. Filters and search sit in one band, a "new since last visit" chip shows only the newest items, and Snoozed is a filter inside Needs you with its own count.
+3. **Clear several at once.** Needs you supports selection, select-visible/all, batch dismiss or snooze with per-item results, one Undo and a count announced as one sentence. The keyboard covers J/K, Enter, Esc, primary+Enter, S, D and ? (the shortcut sheet); after an answer, dismissal or snooze the next row is selected and focused.
+4. **Review suggestions.** **Review** lists inferred suggestions with the quote and turn that produced them. "It's an item" promotes one — correct the guessed kind or title first if the check was wrong — and "Not an item" suppresses it for good. Suggestions from the same turn collapse into one group you can decide together, with per-item results. Unreviewed suggestions expire after the deployment's window (14 days by default) and Review says how many closed automatically and why, with a link into History; expiry writes no suppressor, so a later raise can bring the item back.
+5. **Answer or defer.** Select an item and use its controls: an option, a sentence, **Allow once** / **Deny** for approvals (both behind a confirmation, because this is a permission decision, not a click). If the session is idle, the plugin asks before sending, because **sending resumes the session and spends a turn**; a running turn is steered instead. **Snooze** sets a return time, **Wake now** brings it back early, and dismiss or snooze can be undone.
+6. **Check what happened.** The row reports applied, sent, recorded ("saved, not sent") or a named failure with Retry. A settled record moves to **History**, where it shows the delivery track, the evidence and whether the session acknowledged it; an unacknowledged answer waits in the **Waiting on the agent** band.
+7. **In the session.** The raise card appears beneath the Turn's closing prose, one decision at a time with a pager and a receipt. The `open_items` tool row is the durable replay and pointer, and it falls back to the live control only where the host publishes no turn-tail seat — there is never a second live control for one item. The right-panel **Open items** tab is a digest of this chat: counts, Needs-you and Waiting-on-the-agent bands, a Review hand-off and a collapsed History-here disclosure. A harness-owned ask is a pointer to its own card, never a second answer control.
+8. **Look back, export, adjust capture.** History splits into **You decided** and **Closed automatically**, with the Waiting-on-the-agent band first, one filter band (period, source, kind, search, session), an archive period, Reopen and Delete forever. **Export History…** previews exactly the population it will write (including whether archived records and transcript text are in it) and produces deterministic CSV, JSONL or self-contained HTML. **Settings → Open items capture** holds the three consent questions below.
 
-Also in the session: the `open_items` tool row renders the card (it never decides approvals itself), and the right-panel **Open items** tab shows only that session's items.
-
-Settings → **Open items** has three switches, saved immediately with no Save button:
+Settings → **Open items capture** has three plain-language questions, saved immediately with no Save button:
 
 | Setting | Default | What it does |
 |---|---|---|
 | Model nudge | **off** | Tells the agent, while ending a turn on a decision, to declare it with `open_items` and resolve it after you answer. |
-| Prose candidates | **on** | Allows the end-of-turn check that proposes candidates from the agent's final message. |
-| Model-assisted extraction | **off** | Only functions when the deployment also configures an extraction provider and model; see [Data and privacy](#data-and-privacy). |
+| Prose candidates | **on** | Allows the end-of-turn check that proposes suggestions from the agent's final message; a match appears in Review and never counts as "Needs you" until confirmed. |
+| Model-assisted extraction | **off** | Only functions when the deployment also configures an extraction provider and model; the row says whether it does and states exactly what leaves the machine. See [Data and privacy](#data-and-privacy). |
+
+Each row shows its default and its current value in words. An unconfigured extraction deployment says "Not configured by this deployment" and disables the switch unless it is already on, so consent can always be withdrawn.
 
 ## Agent access
 
@@ -100,7 +94,7 @@ Settings → **Open items** has three switches, saved immediately with no Save b
 | Action | What it does |
 |---|---|
 | `raise` | Declares a decision, question, approval, plan review, blocker, risk, follow-up or task, with optional options, severity, blocking flag and a supporting quote. One item per real decision is the contract's guidance. |
-| `list` | Reads the inbox in triage order (severity, then longest waiting), with a status filter; at most five rows and a bounded preview per row. |
+| `list` | Reads the open items in triage order (severity, then longest waiting), with a status filter; at most five rows and a bounded preview per row. |
 | `resolve` | Records the answer the user gave in conversation. It records, it does not deliver anything to the session. |
 | `dismiss` | Drops an item that is no longer needed. |
 
@@ -136,16 +130,17 @@ Deployment knobs live in the plugin's Loader row (`cordis.patch.yml`; validated 
 | `maxResolvedRecords` | `5000` | Resolution safety cap (100–100,000); oldest archived rows prune first, visibly. |
 | `acknowledgementWindowHours` | `24` | Hours to wait for session acknowledgement before recording "no acknowledgement observed" (1–720). |
 | `rescanIntervalMinutes` | `15` | Minutes between bounded periodic re-scans of session logs (1–1,440); schema default fills it. |
+| `candidateDecayDays` | `14` | Days an unreviewed suggestion stays open before the sweep closes it as *expired — not reviewed* (0 disables, 0–3,650). |
 | `extractionProvider` / `extractionModel` | `''` / `''` | Opt-in model-assisted extraction route and model; either empty disables extraction entirely. |
 | `extractionDailyBudget` | `20` | Extraction calls per UTC day, per process (0–500; `0` disables calls). |
 | `extractionTimeoutMs` | `8000` | End-to-end deadline per extraction call (1,000–60,000 ms). |
 | `extractionMaxInputBytes` | `8192` | Byte cap on the assistant text sent in one extraction prompt (1,024–65,536). |
 
-User preferences are the three settings switches described in [Using it](#using-it); they are stored as a versioned record in the same domain and served over the same route.
+User preferences are the three settings questions described in [Using it](#using-it); they are stored as a versioned record in the same domain and served over the same route.
 
 ## Under the hood
 
-- **Two halves, one route.** The Host owns truth and action: the `open_items` storage domain, the capture fold, the model tool, the reply/delivery engine and retention. The browser owns presentation and intent: the page, card, panel, register, settings and the deterministic export, generated locally from shared record types. They talk through one versioned JSON route, `POST /api/open-items`, with capability flags so a surface can degrade instead of guessing.
+- **Two halves, one route.** The Host owns truth and action: the `open_items` storage domain, the capture fold, the model tool, the reply/delivery engine and retention. The browser owns presentation and intent: the page, raise card, panel, History, settings and the deterministic export, generated locally from shared record types. They talk through one versioned JSON route, `POST /api/open-items`, with capability flags so a surface can degrade instead of guessing.
 - **An evidence ladder.** Detection is a pure, replay-safe fold over committed session events: the same log yields the same artifacts, and every family names what closes it. Authored state — raises, answers, dismissals, snoozes, suppressors, settings — is durable and compare-and-set; it is never recomputed from a log. The view merges both into one snapshot, so no surface can contradict the count that sent you there.
 - **Capture is bounded and resumable.** A startup backfill covers recent root sessions (200 sessions / 90 days), a periodic re-scan catches closures that happened outside the live process, and a live fold handles each session as it commits. All detection state is checkpointed beside a per-session cursor.
 - **Delivery is evidenced, not optimistic.** Three tracks — settle the shipped live card, ask the Host to settle a continued question, or send a session message (steer a running turn, or wake an idle one only with explicit confirmation). Each attempt records its track, state, evidence and failure reason; "unknown" is never reported as success.
@@ -155,16 +150,19 @@ User preferences are the three settings switches described in [Using it](#using-
 ## Current limitations
 
 - **Release candidate.** This is `0.1.0-rc.2`, pre-1.0: the version and the durable formats may change, and the package is installed from a checkout rather than npm.
-- **Prose capture is a heuristic.** It reads only the agent's final message of a turn (a trailing ask section, or a strict single-ask fallback). It can miss decisions — asks inside nested lists, tables or other structure are not parsed — and its inferred kind can be wrong, which is why it produces candidates you confirm rather than items. It is bounded to a few candidates per turn and a small open set per session.
-- **The unfinished-plan aggregate is coarse:** one candidate per session, not per task, and it closes only when the whole plan is completed.
-- **Team-task capture is disabled:** no task items are detected from session events until its liveness gate is redesigned (an agent can still declare one explicitly). Several surface entry points are also deferred (workspace context-menu entry, session-header chip, cross-session duplicate grouping, and most of the keyboard map).
-- **No aging or decay:** open items are not archived by age, only by the live-item cap. Snooze is one-way (no unsnooze control), and the row does not show its wake time.
+- **Prose capture is a heuristic.** It reads only the agent's final message of a turn (a trailing ask section, or a strict single-ask fallback). It can miss decisions — asks inside nested lists, tables or other structure are not parsed — and its guessed kind can be wrong, which is why it produces suggestions you confirm rather than items. It is bounded to a few suggestions per turn and a small open set per session.
+- **The unfinished-plan aggregate is coarse:** one suggestion per session, not per task, and it closes only when the whole plan is completed.
+- **Team-task capture is disabled:** no task items are detected from session events until its liveness gate is redesigned (an agent can still declare one explicitly).
+- **Open items are not archived by age.** The live-item cap can move the lowest-priority items out of Needs you, and resolved records archive after the active window; candidate suggestions alone expire on a time window. Snoozed rows do show their wake time and can be changed or woken.
+- **The archived live-item state has no lens yet.** The read model can request cap-archived items, but the page exposes no control for that lens; History's Archive period shows the archived retention class instead.
 - **Approvals are one-shot.** A mirrored approval is decidable only through the shipped live card while it exists; an authored approval is sent to the session as a message and may resume it and spend a turn. Nothing is grantable retroactively.
 - **Acknowledgement is only what the log proves.** After the 24-hour window an unproven answer reads "no acknowledgement observed". A recorded (not sent) answer is reported as recorded rather than sent.
-- **Live-ask settling is deployment-dependent.** Track 1 depends on the shipped client's pending-interaction carrier (one interaction per session, fail-closed), and track 2 needs a continued timed question. Where a track is unavailable the inbox says so instead of offering a control that cannot work.
-- **Pull-only surfaces.** There is no push channel: the inbox re-reads on open, focus, visibility return, connection reset and a 60-second poll while visible; the panel re-reads on its visible edge and after writes; the card hydrates once.
+- **Live-ask settling is deployment-dependent.** Track 1 depends on the shipped client's pending-interaction carrier (one interaction per session, fail-closed), and track 2 needs a continued timed question. Where a track is unavailable, the surface says so instead of offering a control that cannot work.
+- **Search scope depends on the host.** Whole-population search and host-side sort are used only when the host advertises them; otherwise the page searches the loaded items and says so.
+- **Pull-only surfaces.** There is no push channel: the page re-reads on open, focus, visibility return, connection reset and a 60-second poll while visible; the panel re-reads on its visible edge and after writes; the card hydrates by item id and version.
 - **One Host process per store.** There is no cross-process locking, so do not share a `DSH_HOME` store between concurrent DSH processes.
-- **Delete-forever has a layout gap.** The control is offered on a resolved item, but the wide desktop and narrow layouts currently disable it with a note; only the medium in-row detail wires it — a known gap.
+- **Settings has no programmatic doorway.** The host owns the Settings shell, so the pointer from Review is copy, not a control that opens the section.
+- **Part of the keyboard map is deferred:** option keys, open-session and focus-filter are not bound; movement, opening, clearing, sending, snooze, dismiss and the shortcut sheet are.
 - **Extraction is unverified against a live provider.** The opt-in model-assisted extraction path is wired and bounded but was not exercised against a live provider in this work.
 
 ## Development
@@ -180,7 +178,7 @@ pnpm verify   # typecheck + static style audit + tests + host/client build + fak
 |---|---|
 | `src/host/` | Host half: storage domain, capture folds/projection/backfill, route, model tool, reply/delivery engine, retention, extraction, config |
 | `src/shared/` | Record schema, wire protocol, validation, export generator |
-| `src/client/` | Browser half: transport and stores, inbox page, card, panel, register, settings, export, locales |
+| `src/client/` | Browser half: transport and stores, the page, raise card, panel, History, settings, export, locales |
 | `tests/` | Unit, capture, delivery, client, export, e2e, perf and acceptance suites |
 | `scripts/` | Build, smoke, package, style, accessibility and acceptance commands |
 | `docs/` | Maintainer design and context documentation (architecture, bounded contexts, specs, ADRs) |

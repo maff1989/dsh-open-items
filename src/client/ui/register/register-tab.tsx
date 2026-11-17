@@ -1,14 +1,23 @@
 /**
- * The Resolved tab (UI.md §4.6-§4.7): the register as a read-only journal.
+ * The History tab: the journal of what closed, split by who closed it.
  *
- * Layout, top to bottom: the honest header line, the filter bar, the in-flight
- * band (answers sent but not acknowledged), day groups with per-day counts, and
- * the read-only detail under the selected row (the page's wide detail column
- * renders the same component; CSS decides which is visible).
+ * Layout, top to bottom: the honest header line, one filter row, the in-flight
+ * band (answers sent but not acknowledged, always first), then **You decided**
+ * and **Closed automatically** — each with its day groups and per-day counts —
+ * and the read-only record detail under the selected row (the page's wide
+ * detail column renders the same component; CSS decides which is visible).
+ *
+ * The split is by resolution actor, not by a second filter: a detector closure
+ * and a decision are different facts about the reader's work, and mixing them
+ * hid the 60-odd automatic closures inside real decisions (PHASE-7 H1). The
+ * period / source / kind / search filter still applies to both sides, and the
+ * session chip narrows both in step with the page.
  *
  * The tab applies the *current* filter to everything it shows and to the export
- * dialog's summary. Filters live in the register store so navigating away and
- * back keeps them, as the page spec requires.
+ * dialog's preview. Filters live in the register store so navigating away and
+ * back keeps them, as the page spec requires. A refresh re-reads the pages the
+ * reader already loaded and never drops a still-present selection; a failed
+ * read is visible instead of leaving silently stale rows (H2).
  *
  * Filters are shipped `Menu` selectors (S-02): the trigger names the current
  * value and the primitive owns Escape / outside-click / viewport fit. The tab
@@ -36,26 +45,27 @@ import type { RegisterDownloadResult, RegisterState, RegisterStore } from '../..
 import { pageGroups } from '../../data/register-store'
 import {
   REGISTER_KINDS,
-  REGISTER_OUTCOMES,
   REGISTER_PERIODS,
   REGISTER_SOURCES,
+  compactedCount,
   filterLabelOf,
   isFiltered,
-  outcomeKey,
+  isNarrowed,
   periodKey,
   sourceKey,
+  splitRegisterItems,
 } from '../../derive/register-view'
 import { relativeLabel, type PageTranslate, type SessionTitleResolver } from '../../format'
 import { ExportDialog } from './export-dialog'
 import { RegisterRow } from './register-row'
 import { ResolvedDetail, type ResolvedDetailProps } from './resolved-detail'
-import { acknowledgementPhraseOf } from './present'
+import { acknowledgementPhraseOf, noticeTextOf } from './present'
 
-/** Props of the Resolved tab. */
+/** Props of the History tab. */
 export interface RegisterTabProps {
   readonly t: PageTranslate
   readonly now: number
-  /** Register store; absent when the page was composed without the seam. */
+  /** History store; absent when the page was composed without the seam. */
   readonly store?: RegisterStore
   readonly state?: RegisterState
   /** Inbox refresh after a reopen (the item is back in Needs you). */
@@ -67,6 +77,11 @@ export interface RegisterTabProps {
   readonly inlineDetail?: boolean
   /** Carrier reconnect seam; the page supplies its `connection/reset` subscription. */
   readonly onConnectionReset?: (listener: () => void) => () => void
+  /**
+   * Set the reader's session scope. The page/panel owns the chip, so History
+   * writes through here and the whole page stays on one scope (H1).
+   */
+  readonly onSessionScope?: (sessionId: string | undefined) => void
 }
 
 /** Search debounce: typing must not fire one route read per keystroke. */
@@ -84,6 +99,13 @@ const KIND_LABEL = {
   task: 'kind.task',
 } as const
 
+/** The period-specific empty state: each names the window it is empty in. */
+const EMPTY_PERIOD_KEY = {
+  today: 'register.empty.period.today',
+  '7d': 'register.empty.period.7d',
+  '30d': 'register.empty.period.30d',
+} as const
+
 /**
  * One filter selector as a shipped `Menu` (S-02): the trigger names the current
  * value, the primitive owns Escape / outside-click / fit, and the selection maps
@@ -92,6 +114,7 @@ const KIND_LABEL = {
  * @returns the anchored menu.
  */
 function FilterMenu<Value extends string>(props: {
+  readonly t: PageTranslate
   readonly label: string
   readonly value: Value
   readonly options: readonly { readonly value: Value; readonly label: string }[]
@@ -100,6 +123,7 @@ function FilterMenu<Value extends string>(props: {
   const { label, value, options, onSelect } = props
   const [open, setOpen] = useState(false)
   const current = options.find(option => option.value === value)
+  const currentLabel = current?.label ?? value
   const items: readonly MenuItem[] = options.map(option => ({ id: option.value, label: option.label }))
   return (
     <Menu
@@ -116,7 +140,7 @@ function FilterMenu<Value extends string>(props: {
           size="sm"
           variant="outline"
           className="dsh-oi-controlButton"
-          aria-label={label}
+          aria-label={props.t('register.filter.menuAria', { label, value: currentLabel })}
           aria-haspopup="menu"
           aria-expanded={open}
           onClick={() => { setOpen(previous => !previous) }}
@@ -130,21 +154,38 @@ function FilterMenu<Value extends string>(props: {
   )
 }
 
-/** The header line: counts and the completeness claim, never silent. */
-function summaryOf(t: PageTranslate, state: RegisterState): string {
-  const parts = [t('register.summary', {
-    resolved: state.total,
-    inFlight: state.inFlight.length,
-    archived: state.archived,
-  })]
+/**
+ * The header line: what the current view contains, in plain words, plus the
+ * completeness claim and the freshness cue. The archive period says "archived"
+ * for its own rows and uses the archive query's real total (H2).
+ * @param t - translator.
+ * @param state - loaded History state.
+ * @param now - current epoch milliseconds.
+ * @returns one line.
+ */
+function summaryOf(t: PageTranslate, state: RegisterState, now: number): string {
+  const parts: string[] = []
+  const count = state.total
+  if (state.filters.period === 'archive') {
+    parts.push(t(count === 1 ? 'register.summary.archive.one' : 'register.summary.archive.other', { count }))
+  } else {
+    parts.push(t(count === 1 ? 'register.summary.one' : 'register.summary.other', { count }))
+    if (state.archived > 0) parts.push(t('register.summary.archived', { count: state.archived }))
+  }
+  if (state.inFlight.length > 0) parts.push(t('register.summary.waiting', { count: state.inFlight.length }))
   parts.push(state.earlierRecordsPruned ? t('register.pruned.flagged') : t('register.pruned.none'))
-  const compacted = state.items.filter(record => record.retention.class === 'archived').length
-  if (compacted > 0) parts.push(t('register.compacted', { count: compacted }))
+  // In the archive period every row has already lost its transcript text; the
+  // archive note says it once instead of repeating it per record.
+  const dropped = state.filters.period === 'archive' ? 0 : compactedCount(state.items)
+  if (dropped > 0) parts.push(t('register.summary.dropped', { count: dropped }))
+  if (state.lastReadAt > 0 && state.status === 'ready') {
+    parts.push(t('register.updated', { time: relativeLabel(t, state.lastReadAt, now) }))
+  }
   return parts.join(' · ')
 }
 
 /**
- * Render the Resolved tab.
+ * Render the History tab.
  * @param props - copy, clock, store and the page seams.
  * @returns the tab element.
  */
@@ -154,17 +195,21 @@ export function RegisterTab(props: RegisterTabProps): ReactNode {
   const [searchDraft, setSearchDraft] = useState(state?.filters.search ?? '')
   const [exportOpen, setExportOpen] = useState(false)
   const [exportBusy, setExportBusy] = useState(false)
+  const [exportPreview, setExportPreview] = useState<
+    { readonly active: number; readonly archived: number; readonly inFlight: number } | undefined
+  >(undefined)
+  const [exportPreviewError, setExportPreviewError] = useState<string | undefined>(undefined)
   const [exportResult, setExportResult] = useState<RegisterDownloadResult | undefined>(undefined)
   const debounce = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
-  // First open of the tab loads the register; later opens reuse the store.
+  // First open of the tab loads the journal; later opens reuse the store.
   useEffect(() => {
     if (store === undefined) return
     if (store.getSnapshot().status === 'idle') void store.actions.refresh()
   }, [store])
 
-  // Freshness (ACCEPTANCE §5.2): the register is a live journal, so returning to
-  // the window or tab, and a carrier reconnect, re-read the current filter while
+  // Freshness (ACCEPTANCE §5.2): the journal is live, so returning to the
+  // window or tab, and a carrier reconnect, re-read the current filter while
   // this tab is mounted. The page supplies the reconnect seam; absent it, the
   // two DOM events still refresh.
   useEffect(() => {
@@ -202,17 +247,25 @@ export function RegisterTab(props: RegisterTabProps): ReactNode {
   }
 
   const filters = state.filters
-  const parsed = pageGroups(state.items, now)
+  const sides = splitRegisterItems(state.items)
   const sessionTitle = [...state.items, ...state.inFlight]
     .find(record => record.source.sessionId === filters.sessionId)?.source.sessionTitle
     ?? (filters.sessionId === undefined ? undefined : props.sessionTitle?.(filters.sessionId))
   const label = filterLabelOf(t, filters, sessionTitle)
-  const selected = [...state.items, ...state.inFlight].find(record => record.id === state.selectedId)
   const unavailable = state.error === 'register-unavailable'
   const loading = state.status === 'loading' && state.items.length === 0 && state.inFlight.length === 0
   const hardError = state.status === 'error' && state.items.length === 0 && !unavailable
+  const staleError = state.error !== undefined && !hardError && !loading
   const empty = state.items.length === 0 && state.inFlight.length === 0
   const filtered = isFiltered(filters) || filters.sessionId !== undefined
+  const narrowed = isNarrowed(filters)
+  const archivePeriod = filters.period === 'archive'
+  const defaultPeriod = EMPTY_PERIOD_KEY[filters.period as keyof typeof EMPTY_PERIOD_KEY]
+
+  const setSessionScope = (sessionId: string | undefined): void => {
+    if (props.onSessionScope !== undefined) props.onSessionScope(sessionId)
+    else store.actions.setSessionScope(sessionId)
+  }
 
   const commitSearch = (value: string): void => {
     setSearchDraft(value)
@@ -228,7 +281,23 @@ export function RegisterTab(props: RegisterTabProps): ReactNode {
 
   const openExport = (): void => {
     setExportResult(undefined)
+    setExportPreview(undefined)
+    setExportPreviewError(undefined)
     setExportOpen(true)
+    // The preview is counted from the same populations the file will be
+    // generated from, so it cannot promise a number the download does not write.
+    void store.actions.previewExport().then((result) => {
+      if (result.ok) setExportPreview({ active: result.active, archived: result.archived, inFlight: result.inFlight })
+      else setExportPreviewError(result.error)
+    })
+  }
+
+  /** Export notices are announced once, by the dialog that owns the result. */
+  const exportNotice = state.notice !== undefined
+    && (state.notice.code === 'exported' || state.notice.code === 'export-failed')
+  const closeExport = (): void => {
+    setExportOpen(false)
+    if (exportNotice) store.actions.dismissNotice()
   }
 
   const submitExport = async (selection: {
@@ -258,40 +327,139 @@ export function RegisterTab(props: RegisterTabProps): ReactNode {
     if (store.getSnapshot().notice?.tone === 'ok') props.onReopened?.()
   }
 
-  const exportCount = filters.outcome === 'all' ? state.total : state.items.length
-
   /** Shared props of the inline detail (the page's wide column builds its own). */
   const detailProps = {
     t,
     now,
     onBack: () => store.actions.select(null),
     onReopen: (itemId: string) => { void reopen(itemId) },
-    onSessionFilter: (sessionId: string) => store.actions.setFilters({ sessionId }),
+    onSessionFilter: setSessionScope,
     ...(props.openSession === undefined ? {} : { openSession: props.openSession }),
     ...(props.sessionTitle === undefined ? {} : { sessionTitle: props.sessionTitle }),
-    ...(state.notice === undefined ? {} : { notice: state.notice }),
-    onDismissNotice: () => store.actions.dismissNotice(),
     onDelete: (itemId: string, expectedVersion: number) => store.actions.delete(itemId, expectedVersion),
+  }
+
+  /** One list of rows with the filter-scoped animation key (band, section, day). */
+  const filterKey = `${filters.period}:${filters.source}:${filters.kind}:${filters.outcome}:${filters.search}:${filters.sessionId ?? ''}`
+  const renderRows = (
+    rows: readonly OpenItemRecord[],
+    label: string,
+    resetSuffix: string,
+  ): ReactNode => (
+    <AnimatedRows
+      className="dsh-oi-regRows"
+      role="list"
+      label={label}
+      rowKeys={rows.map(record => record.id)}
+      ready={state.status === 'ready'}
+      resetKey={`${filterKey}:${resetSuffix}`}
+    >
+      {rows.map(record => (
+        <RegisterRow
+          key={record.id}
+          record={record}
+          t={t}
+          now={now}
+          selected={record.id === state.selectedId}
+          detailId={showInlineDetail ? 'dsh-oi-reg-detail' : undefined}
+          onSelect={itemId => store.actions.select(itemId)}
+          onSessionFilter={setSessionScope}
+          {...(props.openSession === undefined ? {} : { openSession: props.openSession })}
+          {...(props.sessionTitle === undefined ? {} : { sessionTitle: props.sessionTitle })}
+          {...(showInlineDetail && record.id === state.selectedId
+            ? { detail: <DetailFor record={record} busy={state.busyId === record.id} {...detailProps} /> }
+            : {})}
+        />
+      ))}
+    </AnimatedRows>
+  )
+
+  /** Day heading copy: relative for today/yesterday, a local date otherwise. */
+  const dayHeadingText = (heading: 'today' | 'yesterday' | 'date', start: number): string => {
+    if (heading === 'today') return t('register.day.today')
+    if (heading === 'yesterday') return t('register.day.yesterday')
+    return new Date(start).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+  }
+
+  /** One side of the split, with its own day grouping and counts. */
+  const renderSide = (side: 'user' | 'auto', rows: readonly OpenItemRecord[]): ReactNode => {
+    if (rows.length === 0) return null
+    const labelText = t(side === 'user' ? 'register.section.user' : 'register.section.auto')
+    const countText = t(rows.length === 1 ? 'register.day.count.one' : 'register.day.count.other', { count: rows.length })
+    const aria = t('register.section.aria', { label: labelText, count: countText })
+    return (
+      <section className="dsh-oi-regBand" aria-label={aria} data-side={side}>
+        <h2 className="dsh-oi-regBandTitle">
+          {labelText}
+          <span className="dsh-oi-regBandNote"> · {countText}</span>
+        </h2>
+        {side === 'auto' && <p className="dsh-oi-registerSummary">{t('register.section.autoNote')}</p>}
+        {pageGroups(rows, now).map(({ group, heading }) => (
+          <section className="dsh-oi-regDay" key={group.dayKey} data-day={group.dayKey}>
+            <h3 className="dsh-oi-regDayTitle">
+              {dayHeadingText(heading, group.start)}
+              <span className="dsh-oi-regDayCount">
+                {' · '}
+                {t(archivePeriod
+                  ? 'register.day.countArchived'
+                  : group.items.length === 1 ? 'register.day.count.one' : 'register.day.count.other', {
+                  count: group.items.length,
+                })}
+              </span>
+            </h3>
+            {renderRows(
+              group.items,
+              t('register.section.aria', {
+                label: labelText,
+                count: t(group.items.length === 1 ? 'register.day.count.one' : 'register.day.count.other', {
+                  count: group.items.length,
+                }),
+              }),
+              `${side}:${group.dayKey}`,
+            )}
+          </section>
+        ))}
+      </section>
+    )
   }
 
   return (
     <div className="dsh-oi-register">
-      <p className="dsh-oi-registerSummary" role="status">{summaryOf(t, state)}</p>
+      <p className="dsh-oi-registerSummary" role="status">{summaryOf(t, state, now)}</p>
+
+      {/* Reopen/delete feedback lives here, above the list: the row and the
+          detail that produced it may both unmount before the user reads it
+          (H6). Failure is an alert; a routine outcome is a status. Export
+          results belong to the export dialog and are announced there once. */}
+      {state.notice !== undefined && !(exportOpen && exportNotice) && (
+        <p
+          className={`dsh-oi-regNotice dsh-oi-regNotice--${state.notice.tone}`}
+          role={state.notice.tone === 'ok' ? 'status' : 'alert'}
+        >
+          {noticeTextOf(t, state.notice)}{' '}
+          <Button size="sm" variant="ghost" onClick={() => store.actions.dismissNotice()}>
+            {t('register.notice.dismiss')}
+          </Button>
+        </p>
+      )}
 
       <div className="dsh-oi-registerBar" role="group" aria-label={t('register.filters')}>
         <FilterMenu
+          t={t}
           label={t('register.filter.period')}
           value={filters.period}
           options={REGISTER_PERIODS.map(period => ({ value: period, label: t(periodKey(period)) }))}
           onSelect={value => { store.actions.setFilters({ period: value }) }}
         />
         <FilterMenu
+          t={t}
           label={t('register.filter.source')}
           value={filters.source}
           options={REGISTER_SOURCES.map(source => ({ value: source, label: t(sourceKey(source)) }))}
           onSelect={value => { store.actions.setFilters({ source: value }) }}
         />
         <FilterMenu
+          t={t}
           label={t('register.filter.kind')}
           value={filters.kind}
           options={[
@@ -299,12 +467,6 @@ export function RegisterTab(props: RegisterTabProps): ReactNode {
             ...REGISTER_KINDS.map(kind => ({ value: kind, label: t(KIND_LABEL[kind]) })),
           ]}
           onSelect={value => { store.actions.setFilters({ kind: value }) }}
-        />
-        <FilterMenu
-          label={t('register.filter.outcome')}
-          value={filters.outcome}
-          options={REGISTER_OUTCOMES.map(outcome => ({ value: outcome, label: t(outcomeKey(outcome)) }))}
-          onSelect={value => { store.actions.setFilters({ outcome: value }) }}
         />
         <Input
           className="dsh-oi-search"
@@ -323,7 +485,7 @@ export function RegisterTab(props: RegisterTabProps): ReactNode {
             active
             className="dsh-oi-registerChip"
             aria-label={`${t('register.filter.sessionValue', { title: sessionTitle ?? filters.sessionId })} ×`}
-            onClick={() => { store.actions.setFilters({ sessionId: undefined }) }}
+            onClick={() => { setSessionScope(undefined) }}
           >
             {t('register.filter.sessionValue', { title: sessionTitle ?? filters.sessionId })} ×
           </Pill>
@@ -340,22 +502,41 @@ export function RegisterTab(props: RegisterTabProps): ReactNode {
             {t('register.filter.clear')}
           </Button>
         )}
-        <Tooltip label={t('export.open')} side="bottom">
+        <div className="dsh-oi-registerActions">
           <Button
             size="sm"
             variant="outline"
-            onClick={openExport}
-            disabled={state.items.length === 0 || state.status === 'loading'}
+            disabled={state.status === 'loading'}
+            onClick={() => { void store.actions.refresh() }}
           >
-            {t('export.open')}
+            {t('register.refresh')}
           </Button>
-        </Tooltip>
+          <Tooltip label={t('export.open')} side="bottom">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={openExport}
+              disabled={state.status === 'loading' || unavailable}
+            >
+              {t('export.open')}
+            </Button>
+          </Tooltip>
+        </div>
       </div>
 
       {state.offline && state.items.length > 0 && (
         <div className="dsh-oi-banner dsh-oi-banner--offline" role="status">
           <span>{t('banner.offline', { time: relativeLabel(t, state.lastReadAt, now) })}</span>
           <Button size="sm" variant="outline" onClick={() => { void store.actions.refresh() }}>{t('banner.offline.retry')}</Button>
+        </div>
+      )}
+
+      {/* A failed read is visible, not silently stale: the rows stay (they are
+          still the last known truth) and the banner says so with a retry. */}
+      {staleError && !state.offline && (
+        <div className="dsh-oi-banner" role="alert" title={state.error}>
+          <span>{t('register.error.stale.title')} {t('register.error.stale.body')}</span>
+          <Button size="sm" variant="outline" onClick={() => { void store.actions.refresh() }}>{t('register.retry')}</Button>
         </div>
       )}
 
@@ -389,91 +570,68 @@ export function RegisterTab(props: RegisterTabProps): ReactNode {
                 {t('register.band.title', { count: state.inFlight.length })}
                 <span className="dsh-oi-regBandNote"> · {t('register.band.note')}</span>
               </h2>
-              <AnimatedRows
-                className="dsh-oi-regRows"
-                role="list"
-                label={t('register.band.title', { count: state.inFlight.length })}
-                rowKeys={state.inFlight.map(record => record.id)}
-                ready={state.status === 'ready'}
-                resetKey={`${filters.period}:${filters.source}:${filters.kind}:${filters.outcome}:${filters.search}:${filters.sessionId ?? ''}`}
-              >
-                {state.inFlight.map(record => (
-                  <RegisterRow
-                    key={record.id}
-                    record={record}
-                    t={t}
-                    now={now}
-                    selected={record.id === state.selectedId}
-                    onSelect={itemId => store.actions.select(itemId)}
-                    onSessionFilter={sessionId => store.actions.setFilters({ sessionId })}
-                    {...(props.openSession === undefined ? {} : { openSession: props.openSession })}
-                    {...(props.sessionTitle === undefined ? {} : { sessionTitle: props.sessionTitle })}
-                    {...(showInlineDetail && record.id === state.selectedId
-                      ? { detail: <DetailFor record={record} busy={state.busyId === record.id} {...detailProps} /> }
-                      : {})}
-                  />
-                ))}
-              </AnimatedRows>
+              {renderRows(
+                state.inFlight,
+                t('register.band.title', { count: state.inFlight.length }),
+                'band',
+              )}
             </section>
           )}
 
-          {empty && !filtered && (
+          {empty && narrowed && (
+            <div className="dsh-oi-state">
+              <p className="dsh-oi-stateTitle">{t('register.empty.filtered.title')}</p>
+              <p className="dsh-oi-stateBody">{t('register.empty.filtered.body')}</p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setSearchDraft('')
+                  store.actions.clearFilters()
+                }}
+              >
+                {t('register.filter.clear')}
+              </Button>
+            </div>
+          )}
+
+          {/* The default period must not claim the whole history is empty: it
+              names the window and offers All time and the archive (H2). */}
+          {empty && !narrowed && defaultPeriod !== undefined && (
+            <div className="dsh-oi-state">
+              <p className="dsh-oi-stateTitle">{t(defaultPeriod)}</p>
+              <p className="dsh-oi-stateBody">{t('register.empty.period.body')}</p>
+              <div className="dsh-oi-registerBar">
+                <Button size="sm" variant="outline" onClick={() => { store.actions.setFilters({ period: 'all' }) }}>
+                  {t('register.empty.showAll')}
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => { store.actions.setFilters({ period: 'archive' }) }}>
+                  {t('register.empty.showArchive')}
+                </Button>
+              </div>
+            </div>
+          )}
+          {empty && !narrowed && archivePeriod && (
+            <div className="dsh-oi-state">
+              <p className="dsh-oi-stateTitle">{t('register.empty.archive.title')}</p>
+              <p className="dsh-oi-stateBody">{t('register.empty.archive.body')}</p>
+              <Button size="sm" variant="outline" onClick={() => { store.actions.setFilters({ period: 'all' }) }}>
+                {t('register.empty.showAll')}
+              </Button>
+            </div>
+          )}
+          {empty && !narrowed && filters.period === 'all' && (
             <div className="dsh-oi-state">
               <p className="dsh-oi-stateTitle">{t('register.empty.title')}</p>
               <p className="dsh-oi-stateBody">{t('register.empty.body')}</p>
             </div>
           )}
-          {empty && filtered && (
-            <div className="dsh-oi-state">
-              <p className="dsh-oi-stateTitle">{t('register.empty.filtered.title')}</p>
-              <p className="dsh-oi-stateBody">{t('register.empty.filtered.body')}</p>
-            </div>
-          )}
 
-          {parsed.map(({ group, heading }) => (
-            <section className="dsh-oi-regDay" key={group.dayKey} data-day={group.dayKey}>
-              <h2 className="dsh-oi-regDayTitle">
-                {heading === 'today'
-                  ? t('register.day.today')
-                  : heading === 'yesterday'
-                    ? t('register.day.yesterday')
-                    : new Date(group.start).toLocaleDateString(undefined, {
-                      year: 'numeric',
-                      month: 'short',
-                      day: 'numeric',
-                    })}
-                <span className="dsh-oi-regDayCount">
-                  {' · '}
-                  {t(group.items.length === 1 ? 'register.day.count.one' : 'register.day.count.other', { count: group.items.length })}
-                </span>
-              </h2>
-              <AnimatedRows
-                className="dsh-oi-regRows"
-                role="list"
-                label={t('register.day.count.other', { count: group.items.length })}
-                rowKeys={group.items.map(record => record.id)}
-                ready={state.status === 'ready'}
-                resetKey={`${filters.period}:${filters.source}:${filters.kind}:${filters.outcome}:${filters.search}:${filters.sessionId ?? ''}`}
-              >
-                {group.items.map(record => (
-                  <RegisterRow
-                    key={record.id}
-                    record={record}
-                    t={t}
-                    now={now}
-                    selected={record.id === state.selectedId}
-                    onSelect={itemId => store.actions.select(itemId)}
-                    onSessionFilter={sessionId => store.actions.setFilters({ sessionId })}
-                    {...(props.openSession === undefined ? {} : { openSession: props.openSession })}
-                    {...(props.sessionTitle === undefined ? {} : { sessionTitle: props.sessionTitle })}
-                    {...(showInlineDetail && record.id === state.selectedId
-                      ? { detail: <DetailFor record={record} busy={state.busyId === record.id} {...detailProps} /> }
-                      : {})}
-                  />
-                ))}
-              </AnimatedRows>
-            </section>
-          ))}
+          {archivePeriod && !empty && (
+            <p className="dsh-oi-registerSummary">{t('register.archive.note')}</p>
+          )}
+          {renderSide('user', sides.user)}
+          {renderSide('auto', sides.auto)}
 
           {state.nextCursor !== undefined && (
             <div className="dsh-oi-regMore">
@@ -493,14 +651,15 @@ export function RegisterTab(props: RegisterTabProps): ReactNode {
       {exportOpen && (
         <ExportDialog
           t={t}
-          recordCount={exportCount}
           filterLabel={label}
-          inFlight={state.inFlight.length}
+          archivePeriod={archivePeriod}
+          generatedAt={store.now()}
           earlierRecordsPruned={state.earlierRecordsPruned}
-          defaultIncludeArchive={filters.period === 'archive'}
           busy={exportBusy}
+          {...(exportPreview === undefined ? {} : { preview: exportPreview })}
+          {...(exportPreviewError === undefined ? {} : { previewError: exportPreviewError })}
           {...(exportResult === undefined ? {} : { result: exportResult })}
-          onCancel={() => setExportOpen(false)}
+          onCancel={closeExport}
           onSubmit={selection => { void submitExport(selection) }}
         />
       )}
@@ -515,7 +674,18 @@ function DetailFor({ record, busy, ...rest }: Omit<ResolvedDetailProps, 'record'
 }): ReactNode {
   return (
     <div className="dsh-oi-inlineDetail">
-      <ResolvedDetail record={record} busy={busy} {...rest} />
+      <div className="dsh-oi-inlineTools">
+        <Button
+          size="sm"
+          variant="ghost"
+          className="dsh-oi-inlineClose"
+          aria-label={rest.t('detail.close')}
+          onClick={rest.onBack}
+        >
+          {rest.t('detail.close')}
+        </Button>
+      </div>
+      <ResolvedDetail record={record} busy={busy} detailId="dsh-oi-reg-detail" {...rest} />
     </div>
   )
 }

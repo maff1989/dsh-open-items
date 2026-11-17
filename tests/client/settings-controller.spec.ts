@@ -62,8 +62,10 @@ describe('createSettingsController', () => {
   })
 
   it('reads once when ensure is called and exposes Host truth', async () => {
+    let reads = 0
     const transport = fakeTransport({
       async settingsRead() {
+        reads += 1
         return { settings: record({ version: 4, modelNudge: true, proseCandidates: false }) }
       },
     })
@@ -73,9 +75,26 @@ describe('createSettingsController', () => {
     await vi.waitFor(() => { expect(controller.getSnapshot().status).toBe('ready') })
     expect(controller.getSnapshot().settings).toEqual(record({ version: 4, modelNudge: true, proseCandidates: false }))
     controller.ensure()
-    await Promise.resolve()
-    // A loaded controller does not re-read on a second mount.
+    // Every mount re-reads (H4): a second mount asks the Host again but does not
+    // flash a loading state over the values already shown.
+    await vi.waitFor(() => { expect(reads).toBe(2) })
     expect(controller.getSnapshot().status).toBe('ready')
+    controller.dispose()
+  })
+
+  it('adopts the Host extraction-availability truth and clears it when the Host stops reporting it', async () => {
+    let report: boolean | undefined = true
+    const transport = fakeTransport({
+      async settingsRead() {
+        return { settings: record(), ...(report === undefined ? {} : { extractionAvailable: report }) }
+      },
+    })
+    const controller = createSettingsController({ transport })
+    controller.ensure()
+    await vi.waitFor(() => { expect(controller.getSnapshot().extractionAvailable).toBe(true) })
+    report = undefined
+    controller.refresh()
+    await vi.waitFor(() => { expect(controller.getSnapshot().extractionAvailable).toBeUndefined() })
     controller.dispose()
   })
 
@@ -102,6 +121,8 @@ describe('createSettingsController', () => {
     await vi.waitFor(() => { expect(controller.getSnapshot().settings).toBeDefined() })
     await expect(controller.update({ modelNudge: true })).resolves.toBe(false)
     expect(controller.getSnapshot()).toMatchObject({ saving: false, conflicted: true, saveFailed: false })
+    // The attempted row stays known so copy can name it.
+    expect(controller.getSnapshot().savingField).toBe('modelNudge')
     // The caller's staged value is discarded; the panel shows what the Host has.
     expect(controller.getSnapshot().settings).toMatchObject({ version: 7, modelNudge: false, proseCandidates: false })
     controller.dispose()

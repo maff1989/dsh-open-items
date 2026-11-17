@@ -1,48 +1,50 @@
 /**
- * One row of the session panel.
+ * One row of the session digest.
  *
- * Anatomy (refined in the round-4 consistency pass, matching the page row):
- * severity dot + title (≤2 lines) first, one quiet meta line second — kind mark ·
- * labelled waiting time · delivery state — then the row's one control line. The
- * kind glyph left the title line so the title is the first thing the eye lands
- * on, exactly as on the page. The row is a *view* of the same record the inbox
- * and the card render; what it may do comes from `derive.ts`, never from local
- * judgement:
+ * The row is the shared `QueueRow` — the same scan line the page renders — plus
+ * the two things a session digest must add: the item's kind, and the honest
+ * state label of the record/attempt. It is never a second answer surface:
  *
- * - `answerable` — raised by the `open_items` tool, so the panel is a second full
- *   surface for it: options (the shared native-radio `AnswerOptions`, a shipped
- *   `Menu` above three), free text, or an approval through the shipped
- *   `ApprovalConfirm` (acknowledge checkbox; never a one-click grant) — all
- *   through the same `reply` route the card uses. An approval decision is sent
- *   with `confirmedWake`: the panel has no separate "Send & resume" step, and
- *   the shipped confirmation (whose authored copy states the turn cost) is the
- *   user's explicit consent — an approval decision is never recorded unsent.
- * - `handoff` — a live shipped ask that the composer card owns. The row renders
- *   **no Allow/Deny**; its action reveals that card (or opens the inbox detail
- *   when this build has no seam for the kind).
- * - `readonly` — waiting on the agent, resolved, candidate or task rows: reveal
- *   in context or open in the inbox, never a write. Candidates and task actions
- *   are honestly review-only in this build (OD-02/OD-03).
+ * - `answerable` — raised by the `open_items` tool, so its answer belongs here.
+ *   The action slot holds one **Answer** control that opens the shared
+ *   `AnswerForm` below the row; while the form is open that same control becomes
+ *   **Close**, so the panel never offers two answer controls for one record. A
+ *   send the record marks as waking a session waits for the form's inline
+ *   "Send & resume now" step; only that explicit confirmation births
+ *   `confirmedWake`. An approved/denied authored approval is decided through the
+ *   form's shipped confirmation dialogs, which are the explicit consent.
+ * - `handoff` — a live harness ask the chat's own card owns. The row renders
+ *   **no** answer control: one action reveals that card when this build has a
+ *   seam for it, else the page's own path; a line of words explains which.
+ * - `readonly` — waiting on the agent: reveal in context or open the page,
+ *   never a write.
+ * - `answeredElsewhere` — another mounted surface settled the version this row
+ *   renders (H10): no answer control, no delivery claim, one way out.
+ *
+ * Claim discipline: a delivery label is derived from the outcome this row
+ * actually received, never from the record alone. A `settled` delivery with no
+ * observed outcome renders "Waiting on the agent" (the Host stamps applied and
+ * recorded identically, so "Applied" is not evidenced). A failed delivery with
+ * `unknown-outcome` renders the contract's "we can't tell" wording, never
+ * "not sent".
  *
  * @module dsh-open-items/client/ui/panel/PanelRow
  */
-import { useState, type ReactNode } from 'react'
-import { Button, Input, Menu, StateDot, Tooltip, type MenuItem } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 
 import type { OpenItemRecord, ReplyPayload } from '../../../shared/schema'
+import { isAuthoredApproval } from '../../../shared/item-origin'
+import { claimText } from '../../data/copy-contract'
 import type { PageTranslate } from '../../format'
-import { absoluteLabel, relativeLabel } from '../../format'
+import { sessionLabelOf } from '../../format'
 import { KIND_META } from '../kind'
 import { toPlainText } from '../prose-text'
-import { AnswerOptions } from '../answer/AnswerOptions'
-import { ApprovalConfirm } from '../answer/ApprovalConfirm'
+import { AnswerForm, OutcomeNotice, QueueRow } from '../components'
 import { refusalTextOf } from '../answer/feedback'
-import { deliveryViewOf } from '../row'
 import type { PanelOutcome } from './panel-store'
 import {
-  dotStateOf,
-  isResolved,
-  rowActionKeyOf,
+  handoffActionKeyOf,
   type PanelChoice,
   type PanelControl,
 } from './derive'
@@ -60,256 +62,342 @@ export interface PanelRowProps {
   readonly flash: boolean
   /** The most recent reply outcome, when it belongs to this item. */
   readonly outcome: PanelOutcome | undefined
+  /** True when another mounted surface settled the version this row renders. */
+  readonly answeredElsewhere: boolean
   /** Whether the shipped question card's reveal seam exists in this build. */
   readonly canRevealAsk: boolean
+  /** The last read failed at the carrier: writing is disabled with a reason. */
+  readonly offline: boolean
   readonly onReply: (payload: ReplyPayload, options?: { readonly confirmedWake?: boolean }) => void
+  /** Focus the item's transcript row; the panel falls back to the page. */
   readonly onReveal: () => void
+  /** Hand a live shipped ask back to its own surface; falls back to the page. */
   readonly onHandoff: () => void
+  /** Open the page on the detail that can contain this record. */
   readonly onOpenInbox: () => void
+  /** Announce one observed outcome in the surface's single live region. */
+  readonly announce: (message: string, failure?: boolean) => void
 }
 
-/** One line of feedback under a row, or null when there is nothing to say. */
-function outcomeLine(props: PanelRowProps): ReactNode {
-  const { outcome, item, t } = props
-  // The item's delivery state is part of the meta line now; only a reply
-  // outcome needs its own line.
-  if (outcome === undefined || outcome.itemId !== item.id) return null
-  if (outcome.kind === 'conflict') {
-    return <p className="dsh-oi-panelRowNote" role="status">{t('panel.delivery.conflict')}</p>
+/** One fixed claim of the Phase 0 claim matrix. */
+type ObservedClaim =
+  | { readonly claim: 'sending' | 'applied' | 'awaiting' | 'acknowledged' }
+  | { readonly claim: 'sent' | 'recorded' | 'unknown'; readonly session: string }
+  | { readonly claim: 'failed'; readonly reason: string }
+
+/** A row's own state label, before any reply outcome exists. */
+type RecordStatus =
+  | { readonly kind: 'label'; readonly text: string; readonly tone: 'ok' | 'pending' | 'failed' }
+  | { readonly kind: 'unknown'; readonly text: string }
+
+/**
+ * The state label a record alone can support (no observed reply outcome), for
+ * the states the shared row's own chip does not already state.
+ *
+ * A settled delivery is deliberately rendered as "Waiting on the agent": the
+ * Host records both applied and recorded answers as settled, and claiming
+ * "Applied" from the record would be a lie after a reload. `awaiting` and a
+ * known failed delivery are omitted here because the `QueueRow` chip already
+ * carries those exact words (and its own accessible name).
+ * @param item - the durable record.
+ * @param t - translator.
+ * @returns the label and tone, an unknown-outcome sentence, or undefined.
+ */
+function recordStatusOf(item: OpenItemRecord, t: PageTranslate): RecordStatus | undefined {
+  const last = item.deliveries.at(-1)
+  if (last?.state === 'failed') {
+    const code = last.failure?.code ?? 'unknown-outcome'
+    if (code === 'unknown-outcome') {
+      return {
+        kind: 'unknown',
+        text: claimText(t, 'unknown', { session: sessionLabelOf(t, item) }),
+      }
+    }
+    // The row chip states the failed claim; a second label would repeat it.
+    return undefined
   }
+  if (item.state === 'awaiting') {
+    // The row chip states "Waiting on the agent"; no second label.
+    return undefined
+  }
+  if (last === undefined) return undefined
+  switch (last.state) {
+    case 'sending':
+      return { kind: 'label', text: t('delivery.sending'), tone: 'pending' }
+    case 'settled':
+      return { kind: 'label', text: t('delivery.waitingOnAgent'), tone: 'pending' }
+    case 'queued':
+    case 'delivered':
+      return { kind: 'label', text: t('delivery.delivered'), tone: 'ok' }
+    case 'acknowledged':
+      return { kind: 'label', text: t('delivery.acknowledged'), tone: 'ok' }
+  }
+}
+
+/**
+ * The claim an observed outcome actually supports.
+ *
+ * `unknown-outcome` is its own fact: it must not be folded into "not sent",
+ * because the surface never learned that the write failed.
+ * @param outcome - the outcome this surface received.
+ * @param t - translator.
+ * @param session - the Session label the claim names.
+ * @returns the claim, or undefined for a conflict (which has its own line).
+ */
+function claimOf(
+  outcome: Exclude<PanelOutcome, { readonly kind: 'conflict' }>,
+  t: PageTranslate,
+  session: string,
+): ObservedClaim {
   if (outcome.kind === 'failed') {
-    return (
-      <p className="dsh-oi-panelRowNote dsh-oi-panelRowNote--failed" role="alert">
-        {t('detail.failure', { reason: refusalTextOf(t, outcome.code) })}
-      </p>
-    )
+    return outcome.code === 'unknown-outcome'
+      ? { claim: 'unknown', session }
+      : { claim: 'failed', reason: refusalTextOf(t, outcome.code) }
   }
-  return null
+  switch (outcome.outcome) {
+    case 'applied':
+      return { claim: 'applied' }
+    case 'sent':
+      return { claim: 'sent', session }
+    case 'recorded':
+      return { claim: 'recorded', session }
+  }
 }
 
-/** Delivery state of one record, labelled by meaning (the page row's vocabulary). */
-function deliveryOf(item: OpenItemRecord, t: PageTranslate): { readonly text: string; readonly tone: 'ok' | 'failed' | 'pending' } | undefined {
-  return deliveryViewOf(item, t)
-    ?? (item.state === 'awaiting' ? { text: t('delivery.awaiting'), tone: 'pending' as const } : undefined)
+/**
+ * The localized claim line of one observed outcome (used for the live region, so
+ * the announcement and the visible notice cannot drift).
+ * @param t - translator.
+ * @param claim - the claim the outcome supports.
+ * @returns the contract's wording.
+ */
+function claimLineOf(t: PageTranslate, claim: ObservedClaim): string {
+  switch (claim.claim) {
+    case 'failed':
+      return claimText(t, 'failed', { reason: claim.reason })
+    case 'sent':
+    case 'recorded':
+    case 'unknown':
+      return claimText(t, claim.claim, { session: claim.session })
+    case 'sending':
+    case 'applied':
+    case 'awaiting':
+    case 'acknowledged':
+      return claimText(t, claim.claim)
+  }
 }
 
-/** Options as the shared native-radio list, then the one Answer control. */
-function OptionControls(props: PanelRowProps & { readonly options: readonly string[] }): ReactNode {
-  const { t, pending, options, onReply } = props
-  const [choice, setChoice] = useState<string | null>(null)
+/** The kind line under the scan row, with room for the state label. */
+function KindLine(props: {
+  readonly item: OpenItemRecord
+  readonly t: PageTranslate
+  readonly status: RecordStatus | undefined
+}): ReactNode {
+  const { item, t, status } = props
+  const meta = KIND_META[item.kind]
   return (
-    <div className="dsh-oi-panelOptions">
-      <AnswerOptions
-        t={t}
-        options={options}
-        value={choice}
-        onChange={setChoice}
-        disabled={pending}
-      />
-      <Button
-        size="sm"
-        variant="primary"
-        disabled={choice === null || pending}
-        title={choice === null ? t('row.action.answerDisabled') : undefined}
-        onClick={() => {
-          if (choice !== null) onReply({ type: 'option', option: choice })
-        }}
-      >
-        {t('row.action.answer')}
-      </Button>
-    </div>
-  )
-}
-
-/** More than three options in a 300px seat: a shipped `Menu` anchored on the choice (S-02). */
-function MenuControls(props: PanelRowProps & { readonly options: readonly string[] }): ReactNode {
-  const { item, t, pending, options, onReply } = props
-  const [choice, setChoice] = useState<string | null>(null)
-  const [open, setOpen] = useState(false)
-  const items: readonly MenuItem[] = options.map(option => ({ id: option, label: option }))
-  return (
-    <div className="dsh-oi-panelActions">
-      <Menu
-        open={open}
-        onClose={() => { setOpen(false) }}
-        selectedId={choice ?? undefined}
-        items={items}
-        onSelect={(id) => {
-          setOpen(false)
-          setChoice(id)
-        }}
-        anchor={(
-          <Button
-            size="sm"
-            variant="outline"
-            aria-label={t('panel.answer.aria', { title: item.title })}
-            aria-haspopup="menu"
-            aria-expanded={open}
-            disabled={pending}
-            onClick={() => { setOpen(previous => !previous) }}
-          >
-            {choice ?? t('panel.action.choose')}
-          </Button>
-        )}
-      />
-      <Button
-        size="sm"
-        variant="primary"
-        disabled={choice === null || pending}
-        onClick={() => {
-          if (choice !== null) onReply({ type: 'option', option: choice })
-        }}
-      >
-        {t('row.action.answer')}
-      </Button>
-    </div>
-  )
-}
-
-/** Free-text answer, with the explicit wake confirmation when the host asks. */
-function TextControl(props: PanelRowProps): ReactNode {
-  const { item, t, pending, onReply } = props
-  const [draft, setDraft] = useState('')
-  const [confirming, setConfirming] = useState(false)
-  const requiresConfirm = item.reply.requiresConfirm
-  return (
-    <div className="dsh-oi-panelReply">
-      <Input
-        className="dsh-oi-panelInput"
-        aria-label={t('panel.reply.aria', { title: item.title })}
-        placeholder={t('detail.replyPlaceholder')}
-        value={draft}
-        disabled={pending}
-        onChange={event => {
-          setDraft(event.target.value)
-          if (confirming) setConfirming(false)
-        }}
-      />
-      {confirming && (
-        <p className="dsh-oi-panelRowNote" role="status">{t('panel.wakeNote')}</p>
+    <div className="dsh-oi-panelRowMeta">
+      <span className="dsh-oi-kindMark">
+        <span className="dsh-oi-panelKindGlyph" aria-hidden="true">{meta.render(12)}</span>
+        <span>{t(meta.label)}</span>
+      </span>
+      {status?.kind === 'label' && (
+        <span className={`dsh-oi-delivery dsh-oi-delivery--${status.tone}`}>{status.text}</span>
       )}
-      <div className="dsh-oi-panelReplyActions">
-        {confirming
-          ? (
-            <>
-              <Button
-                size="sm"
-                variant="primary"
-                disabled={pending || draft.trim() === ''}
-                onClick={() => {
-                  onReply({ type: 'text', text: draft.trim() }, { confirmedWake: true })
-                  setConfirming(false)
-                }}
-              >
-                {t('panel.action.confirm')}
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => { setConfirming(false) }}>
-                {t('panel.action.cancel')}
-              </Button>
-            </>
-          )
-          : (
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={pending || draft.trim() === ''}
-              onClick={() => {
-                if (requiresConfirm) {
-                  setConfirming(true)
-                  return
-                }
-                onReply({ type: 'text', text: draft.trim() })
-              }}
-            >
-              {t('panel.action.send')}
-            </Button>
-          )}
-      </div>
-    </div>
-  )
-}
-
-/** The row's action line, according to its control model. */
-function RowActions(props: PanelRowProps): ReactNode {
-  const { item, t, control, choice, pending, canRevealAsk, onReply, onHandoff, onOpenInbox, onReveal } = props
-  /** Approval direction awaiting its shipped confirmation (OI-08). */
-  const [confirm, setConfirm] = useState<'allow' | 'deny' | null>(null)
-  if (control === 'answerable') {
-    if (choice.kind === 'approval') {
-      return (
-        <>
-          <div className="dsh-oi-panelActions">
-            <Button size="sm" variant="primary" disabled={pending} onClick={() => { setConfirm('allow') }}>
-              {t('row.action.allow')}
-            </Button>
-            <Button size="sm" variant="outline" disabled={pending} onClick={() => { setConfirm('deny') }}>
-              {t('row.action.deny')}
-            </Button>
-          </div>
-          <ApprovalConfirm
-            t={t}
-            item={item}
-            mode={confirm ?? 'allow'}
-            open={confirm !== null}
-            onCancel={() => { setConfirm(null) }}
-            onConfirm={(payload) => {
-              setConfirm(null)
-              // The acknowledgement checkbox is the user's explicit consent:
-              // without the wake flag the Host would record (not deliver) the
-              // decision, which is exactly what an approval must never do.
-              onReply(payload, { confirmedWake: true })
-            }}
-          />
-        </>
-      )
-    }
-    if (choice.kind === 'options') {
-      return choice.options.length > 3
-        ? <MenuControls {...props} options={choice.options} />
-        : <OptionControls {...props} options={choice.options} />
-    }
-    if (choice.kind === 'text') return <TextControl {...props} />
-  }
-  const label = t(rowActionKeyOf(control, item, canRevealAsk))
-  const run = control === 'handoff'
-    ? onHandoff
-    : control === 'answerable'
-      ? onReveal
-      : isResolved(item) || item.tier === 'candidate'
-        ? onOpenInbox
-        : item.source.callId !== undefined
-          ? onReveal
-          : onOpenInbox
-  return (
-    <div className="dsh-oi-panelActions">
-      <Button size="sm" variant={control === 'handoff' ? 'primary' : 'ghost'} onClick={run}>
-        {label}
-      </Button>
     </div>
   )
 }
 
 /**
- * Render one panel row.
+ * Render one digest row.
  * @param props - record, copy, clock, control model and the action callbacks.
  * @returns the list item.
  */
 export function PanelRow(props: PanelRowProps): ReactNode {
-  const { item, t, now, control, pending, flash, canRevealAsk, onReveal, onHandoff, onOpenInbox } = props
-  const meta = KIND_META[item.kind]
-  const contextAction = control === 'handoff'
-    ? onHandoff
-    : control === 'answerable'
-      ? onReveal
-      : isResolved(item) || item.tier === 'candidate' || item.source.callId === undefined
-        ? onOpenInbox
-        : onReveal
-  const age = relativeLabel(t, item.firstSeenAt, now)
-  const contextLabel = rowActionKeyOf(control, item, canRevealAsk)
-  // The row's display/announcement string is projected prose: a model-raised
-  // title may carry markdown, and a screen reader must not read it aloud.
+  const {
+    item,
+    t,
+    now,
+    control,
+    choice,
+    pending,
+    flash,
+    outcome,
+    answeredElsewhere,
+    canRevealAsk,
+    offline,
+    onReply,
+    onReveal,
+    onHandoff,
+    onOpenInbox,
+    announce,
+  } = props
+  const [open, setOpen] = useState(false)
+  /** The held answer while the form waits for its explicit wake confirmation. */
+  const [wake, setWake] = useState<ReplyPayload | null>(null)
+  const lastPayload = useRef<ReplyPayload | undefined>(undefined)
+  const lastWasApproval = useRef(false)
+  const announced = useRef<PanelOutcome | undefined>(undefined)
+  const answerId = useId()
   const displayTitle = toPlainText(item.title)
-  const delivery = deliveryOf(item, t)
+  const session = sessionLabelOf(t, item)
+  const observed = outcome !== undefined && outcome.itemId === item.id ? outcome : undefined
+  const claim = observed !== undefined && observed.kind !== 'conflict'
+    ? claimOf(observed, t, session)
+    : undefined
+  const status = observed === undefined && !answeredElsewhere ? recordStatusOf(item, t) : undefined
+
+  // One observed outcome, one announcement. The visible notice carries the same
+  // sentence, so a screen reader never hears a different claim.
+  useEffect(() => {
+    if (observed === undefined || announced.current === observed) return
+    announced.current = observed
+    if (observed.kind === 'conflict') {
+      announce(t('panel.delivery.conflict'))
+      return
+    }
+    announce(claimLineOf(t, claimOf(observed, t, session)), observed.kind === 'failed')
+  }, [observed, announce, t, session])
+
+  // A settled attempt removes the answer surface: the outcome notice (with its
+  // Retry for a failure) is the one place left to speak. A conflict re-reads.
+  useEffect(() => {
+    if (observed === undefined) return
+    setOpen(false)
+    setWake(null)
+  }, [observed])
+
+  /** The form's routine submit: the wake gate is the only thing between it and the route. */
+  const submit = (payload: ReplyPayload): void => {
+    if (pending || offline) return
+    lastPayload.current = payload
+    lastWasApproval.current = false
+    if (item.reply.requiresConfirm) {
+      setWake(payload)
+      return
+    }
+    onReply(payload)
+  }
+
+  /** An approval decision's shipped dialog is its explicit wake consent. */
+  const decide = (payload: ReplyPayload): void => {
+    if (pending || offline) return
+    lastPayload.current = payload
+    lastWasApproval.current = true
+    onReply(payload, { confirmedWake: true })
+  }
+
+  const confirmWake = (): void => {
+    if (wake === null) return
+    const payload = wake
+    setWake(null)
+    onReply(payload, { confirmedWake: true })
+  }
+
+  const retry = (): void => {
+    const payload = lastPayload.current
+    if (payload === undefined) return
+    // An approval is re-decided through its confirmation, never silently
+    // re-sent; a routine answer may retry the same payload (a wake-required one
+    // still needs its inline confirmation again).
+    if (lastWasApproval.current || item.reply.requiresConfirm) setOpen(true)
+    if (lastWasApproval.current) return
+    submit(payload)
+  }
+
+  const answerForm = (): ReactNode => {
+    const options = choice.kind === 'options' ? choice.options : undefined
+    const freeText = choice.kind === 'text'
+      ? true
+      : choice.kind === 'options'
+        ? item.reply.freeText
+        : false
+    const approval = choice.kind === 'approval'
+      ? {
+          title: displayTitle,
+          session,
+          ...(item.source.turn === undefined ? {} : { turn: item.source.turn }),
+          authored: isAuthoredApproval(item),
+        }
+      : undefined
+    return (
+      <div
+        className="dsh-oi-panelAnswer"
+        id={answerId}
+        role="group"
+        aria-label={t('panel.answer.aria', { title: displayTitle })}
+      >
+        <AnswerForm
+          t={t}
+          {...(options === undefined ? {} : { options })}
+          freeText={freeText}
+          {...(approval === undefined ? {} : { approval })}
+          pending={pending}
+          disabled={offline}
+          {...(offline ? { disabledReason: t('detail.offline') } : {})}
+          awaitingWake={wake !== null}
+          sessionTitle={session}
+          onAnswer={submit}
+          onAllow={() => { decide({ type: 'approval', outcome: 'allow-once' }) }}
+          onDeny={(note) => {
+            decide({
+              type: 'approval',
+              outcome: 'deny',
+              ...(note === undefined ? {} : { note }),
+            })
+          }}
+          onConfirmWake={confirmWake}
+          onCancelWake={() => { setWake(null) }}
+        />
+      </div>
+    )
+  }
+
+  const actionSlot = answeredElsewhere
+    ? undefined
+    : control === 'handoff'
+      ? (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={onHandoff}
+        >
+          {t(handoffActionKeyOf(item, canRevealAsk))}
+        </Button>
+      )
+      : control === 'answerable'
+        ? (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-expanded={open}
+            {...(open ? { 'aria-controls': answerId } : {})}
+            disabled={pending || offline}
+            onClick={() => {
+              setWake(null)
+              setOpen(previous => !previous)
+            }}
+          >
+            {open ? t('detail.close') : t('row.action.answer')}
+          </Button>
+        )
+        : undefined
+
+  // A title click is the row's "open/select": reveal the transcript card when
+  // this item has one, otherwise open the page's detail. A hand-off row's title
+  // points at the page so its one action stays the hand-off.
+  const onSelect = (): void => {
+    if (answeredElsewhere || control === 'handoff') {
+      onOpenInbox()
+      return
+    }
+    if (control === 'answerable' || item.source.callId !== undefined) {
+      onReveal()
+      return
+    }
+    onOpenInbox()
+  }
+
   return (
     <li
       className="dsh-oi-panelRow"
@@ -318,46 +406,46 @@ export function PanelRow(props: PanelRowProps): ReactNode {
       data-pending={pending ? 'true' : undefined}
       data-flash={flash ? 'true' : undefined}
       data-state={item.state}
+      data-observed={observed === undefined ? undefined : 'true'}
+      data-unknown={status?.kind === 'unknown' ? 'true' : undefined}
     >
-      <div className="dsh-oi-panelRowHead">
-        <span className="dsh-oi-panelRowState">
-          <StateDot state={dotStateOf(item)} size={6} className="dsh-oi-panelRowDot" />
-        </span>
-        <Tooltip label={displayTitle} side="bottom" onlyWhenClipped portal>
-          <button
-            type="button"
-            className="dsh-oi-panelRowTitle"
-            data-oi-row-focus=""
-            aria-label={`${t(contextLabel)}: ${displayTitle}`}
-            onClick={contextAction}
-          >
-            {displayTitle}
-          </button>
-        </Tooltip>
-      </div>
-      <p className="dsh-oi-panelRowMeta">
-        <span className="dsh-oi-kindMark">
-          <span className="dsh-oi-panelRowGlyph" aria-hidden="true">{meta.render(12)}</span>
-          <span>{t(meta.label)}</span>
-        </span>
-        <span
-          className="dsh-oi-panelRowTime"
-          title={absoluteLabel(item.firstSeenAt)}
-          aria-label={t('row.waitingAria', { time: age })}
-        >
-          {t('row.waiting', { time: age })}
-        </span>
-        {item.tier === 'candidate' && (
-          <span className="dsh-oi-panelRowCandidate">
-            {t('candidate.kind.inferredLabel', { kind: t(meta.label) })}
-          </span>
-        )}
-        {delivery !== undefined && (
-          <span className={`dsh-oi-delivery dsh-oi-delivery--${delivery.tone}`}>{delivery.text}</span>
-        )}
-      </p>
-      <RowActions {...props} />
-      {outcomeLine(props)}
+      <QueueRow
+        root="div"
+        item={item}
+        t={t}
+        now={now}
+        onSelect={onSelect}
+        {...(actionSlot === undefined ? {} : { actions: actionSlot })}
+      />
+      <KindLine item={item} t={t} status={status} />
+      {status?.kind === 'unknown' && (
+        <p className="dsh-oi-panelRowNote">{status.text}</p>
+      )}
+      {control === 'handoff' && (
+        <p className="dsh-oi-panelRowNote">
+          {canRevealAsk && item.source.callId !== undefined
+            ? t('panel.handoff.inChat')
+            : t('panel.handoff.fallback')}
+        </p>
+      )}
+      {answeredElsewhere && (
+        <p className="dsh-oi-panelRowNote" role="status">{t('panel.answeredElsewhere')}</p>
+      )}
+      {control === 'answerable' && open && !answeredElsewhere && answerForm()}
+      {observed !== undefined && (
+        observed.kind === 'conflict'
+          ? <p className="dsh-oi-panelRowNote" role="status">{t('panel.delivery.conflict')}</p>
+          : claim !== undefined && (
+            <OutcomeNotice
+              t={t}
+              {...claim}
+              {...(claim.claim === 'failed' ? { onRetry: retry } : {})}
+            />
+          )
+      )}
+      {observed?.kind === 'sent' && observed.note !== undefined && (
+        <p className="dsh-oi-panelRowNote">{observed.note}</p>
+      )}
     </li>
   )
 }

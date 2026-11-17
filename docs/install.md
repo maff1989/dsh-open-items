@@ -13,7 +13,7 @@ Shipped in rc2: durable store, capture folds + bounded backfill (live drive now
 root-only, workspace-stamped with a cursor-coverage watermark), the exact Fetch
 route, the reply engine, the model-facing `open_items` tool, acknowledgement
 and delivery evidence (per-detector), observe-only live asks, the inbox page
-(workspace lens, session filter, paging, resolved register), the in-session
+(workspace lens, session filter, paging, History), the in-session
 card, the per-session right **panel**, honest live-ask settle (track 1 through
 the shipped interaction card where reachable; track 2 for continued questions
 when the Host mounts `userQuestions`), delete-forever, deterministic export, and
@@ -23,7 +23,7 @@ shell, shipped primitives, green static style audit).
 **The unreleased remediation build adds:** the strict **prose candidate gate**
 (final-turn assistant text; candidates are never "Needs you" until confirmed),
 the **`todo_write` abandonment aggregate**, candidate **promote/suppress**
-controls, the **opt-in model nudge** and its **Settings → Open Items** page,
+controls, the **opt-in model nudge** and its **Open items capture** settings page,
 **team-task alerts disabled** (the family produces no items), and capture
 hardening (restart hydration, periodic re-scan, archived-session skip,
 fold/projection version 2). Installing it requires **one app restart**: the
@@ -138,16 +138,16 @@ What you should see:
 | Surface | Expected behaviour |
 | --- | --- |
 | Boot (host core) | Boot log line above; `open_items` tool callable in any chat; `$DSH_HOME/storages/open_items/` created; sessions still resume normally. |
-| Sidebar + inbox page | An **Open items** row opens the inbox: needs-you list, grouping by session/workspace with an Ungrouped bucket, filters/search, and the resolved register (in-flight band, paging, "earlier records pruned"). The nav row carries a **dot** for new items; the count is in the page title (OD-16; the numeric overlay pip is removed in rc2). |
-| In-session card | The `open_items` tool row renders the card for raised/listed items, hydrated by item id + version. |
-| Per-session panel | The right-side panel lists this chat's needs-you / waiting / resolved-here items; tool-raised rows answer in place, live shipped asks hand off to the chat or the inbox. |
-| Reply engine | Answering from the inbox records a client settle or sends a session message (confirmed follow-up for an idle chat); delivery/evidence appears on the item and in the register. rc2 requires an explicit wake confirmation, shows applied/sent/recorded/failed with Retry, and uses the shipped `RiskConfirmation` for approvals. |
+| Sidebar + inbox page | An **Open items** row opens the page: the flat urgency-first **Needs you** queue, **Review** for suggestions, **History** for the journal (Waiting on the agent band, paging, "earlier records pruned"), with Snoozed as a filter, one filter band and grouping by session/workspace. The nav row carries a **dot** for new items; the count is in the page title (OD-16). |
+| In-session card | The **raise card** renders at the Turn tail, beneath the closing prose and outside the Tool group, one decision at a time with a pager and a receipt; the `open_items` tool row is the durable replay/pointer, and the live fallback only where the host publishes no turn-tail seat. |
+| Per-session panel | The right-side panel is a digest: this chat's open count and the cross-session total, Needs-you and Waiting-on-the-agent bands, a Review hand-off row, a collapsed History-here disclosure and the page doorway. Plugin-owned rows answer in place; live harness asks hand off to the chat. |
+| Reply engine | Answering from the inbox records a client settle or sends a session message (confirmed follow-up for an idle chat); delivery/evidence appears on the item and in History. rc2 requires an explicit wake confirmation, shows applied/sent/recorded/failed with Retry, and uses the shipped `RiskConfirmation` for approvals. |
 | Live-ask settle | Where the shipped interaction card is reachable the inbox settles that exact request and records a `client-settle`; approvals are settle-once and never retroactive. Continued questions use `host-settle` only when `hello.capabilities.canHostSettle` is true; otherwise the reply degrades to a session message with an honest note. rc2 captures the pending ask **observe-only** — no host hold. |
 
 Capability notes: track 1 depends on the shipped client's pending-interaction
 carrier (internal to DSH, duck-typed and fail-closed), only one interaction per
 session is exposed, and track 2 will rarely fire on the standard preset until
-timed `ask_user_question` mode is enabled (DESIGN D8). The client degrades
+timed `ask_user_question` mode is enabled (a harness capability). The client degrades
 honestly instead of showing controls that cannot work.
 
 An **authored approval** — an `approval` item raised by the `open_items` tool
@@ -197,7 +197,7 @@ Extraction is a **deployment** decision plus a **user** toggle; both are needed:
    in-memory, resets at UTC midnight, `0` disables calls without touching the
    toggle), `extractionTimeoutMs` (default 8000 ms end-to-end deadline),
    `extractionMaxInputBytes` (default 8192 bytes of assistant text).
-2. **Settings → Open Items → Model-assisted extraction** (default **off**):
+2. **Settings → Open items capture → Use a model to improve suggestions** (default **off**):
    turn it on to permit the path for **new live prose candidates** only.
    Historical/backfill candidates are never extracted. Each candidate gets one
    bounded one-shot call that may drop it or refine its kind/title; any failure,
@@ -296,34 +296,35 @@ milestone.
    so a resume failure here would be an unrelated harness issue — but check it,
    because it is the one regression this plugin could have caused in an earlier
    design.
-10. **No data loss on restart.** After the restart, the inbox/register still
+10. **No data loss on restart.** After the restart, the page and History still
     show the item and its state.
-11. **Settings → Open Items (remediation).** Open **Settings**, find the
-    **Open items** section: **Model nudge** is **off** and **Prose candidates**
-    is **on** by default; flipping either saves immediately with no Save button
-    and needs no restart (the nudge takes effect on the next turn). A second
-    window changing the setting shows the conflict status line, not a silent
-    overwrite. The page makes no settings request until it is opened.
-12. **Candidates + todo aggregate (remediation).** After a turn that ends on a
-    decision request, the **Candidates** tab shows one row with the quote and
-    "Inferred at the end of turn N" (never in **Needs you**); **It's an item**
-    promotes it to Needs you, **Not an item** suppresses the fingerprint so it is
-    not re-raised. A session that ended with pending `todo_write` items shows one
-    "Plan left unfinished (N items)" candidate.
-13. **Model-assisted extraction (round 2).** Settings → Open Items shows a third
-    row, **Model-assisted extraction**, **off** by default. With no
-    `extractionProvider`/`extractionModel` configured it has no effect; with them
+11. **Settings → Open items capture.** Open **Settings** and find the
+    **Open items capture** section: **Model nudge** is **off** and **Prose
+    candidates** is **on** by default; flipping either saves immediately with no
+    Save button and needs no restart (the nudge takes effect on the next turn). A
+    second window changing the setting shows the conflict status line, not a
+    silent overwrite. The page makes no settings request until it is opened.
+12. **Review + todo aggregate.** After a turn that ends on a decision request,
+    **Review** shows one suggestion with the quote and "Inferred at the end of
+    turn N" (never in **Needs you**); **It's an item** promotes it to Needs you,
+    **Not an item** suppresses the dedupe key so it is not re-raised. A session
+    that ended with pending `todo_write` items shows one "Plan left unfinished (N
+    items)" suggestion.
+13. **Model-assisted extraction (round 2).** Settings → **Open items capture**
+    shows a third row, **Use a model to improve suggestions**, **off** by
+    default. With no `extractionProvider`/`extractionModel` configured the row
+    says "Not configured by this deployment" and has no effect; with them
     configured, enabling it permits one bounded model call per *new live prose
-    candidate* (drop/refine), and the Candidates tab has no new UI state for it.
-    Confirm the egress story: toggle off or unconfigured ⇒ nothing is sent.
+    suggestion* (drop/refine), and Review has no new UI state for it. Confirm the
+    egress story: toggle off or unconfigured ⇒ nothing is sent.
 14. **Durable backfill observability (round 2).** Run the `hello` probe from
     §2 ("Checking that the automatic backfill ran"), note `lastBackfill`,
     restart the app and probe again: the last completed pass (with `at`/counts)
     is still reported, not "nothing ran".
-15. **Delete forever (rc2).** Delete a resolved record from its `⋯` menu behind
-    the confirmation; it leaves the list/register/counts, an identical retry is
-    idempotent, and a later capture fold does not re-raise it. The session
-    transcript is unaffected.
+15. **Delete forever.** Delete a resolved record from its `⋯` menu behind the
+    confirmation; it leaves the list, History, the counts and every export, an
+    identical retry is idempotent, and a later capture fold does not re-raise it.
+    The session transcript is unaffected.
 
 ## 5. Uninstall
 
@@ -372,8 +373,7 @@ The report is written to `tests/acceptance/last-run.json`. It folds
 items, the **declared per-family closing-detector map** (question, plan-review,
 interrupted, approval-pending, approval-blocked, goal, job, team-task-disabled,
 prose, todo) with the observed raised/open/closure numbers, and the root-only /
-no-`todo_write`-needs-you invariants against the PLAN M1 target (≤20 structural
-items).
+no-`todo_write`-needs-you invariants against the ≤20-structural-item target.
 
 **Known split (OD-15):** the raw-file harness folds physical logs, while the
 runtime reads through `sessionQuery`, which closes interrupted asks during
@@ -383,8 +383,7 @@ closer because it was never retried), while the live runtime over 49 root
 sessions reports 3 open items at its snapshot. Do not read "invariants clean"
 into the artifact; the split is documented and aligning the harness to the
 logical read is deferred. The release evidence record
-([`../../ACCEPTANCE-rc2.md`](../../ACCEPTANCE-rc2.md)) is the authority for rc2
-numbers. **Remediation final numbers (unreleased build, round-2 snapshot):** 142
+([`../VERIFY.md`](../VERIFY.md)) is the authority for the release numbers. **Remediation final numbers (unreleased build, round-2 snapshot):** 142
 files / 131,690 events → **1 structural item open at log end** (the same blocked
 approval) + **18 open candidates** (11 prose, 7 todo; raised 77 / closed 58 /
 closures 89), root-only 0, todo-derived needs-you 0, unclassified 0, fold errors

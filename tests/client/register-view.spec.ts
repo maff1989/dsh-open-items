@@ -19,6 +19,7 @@ import {
   decisionOf,
   detectorCodeOf,
   detectorFamilyOf,
+  exportPreviewOf,
   exportSummaryOf,
   filterLabelOf,
   firstLineOf,
@@ -26,6 +27,7 @@ import {
   inFlightOf,
   inFlightQueryOf,
   isFiltered,
+  isNarrowed,
   isRegisterRecord,
   matchesOutcome,
   matchesRegisterFilters,
@@ -38,6 +40,7 @@ import {
   resolutionKindOf,
   selectRegisterItems,
   sortRegisterItems,
+  splitRegisterItems,
   sourceIndicatorOf,
   sourceKey,
   periodKey,
@@ -110,6 +113,14 @@ describe('period windows and the Host query', () => {
     expect(Object.hasOwn(inFlightQueryOf(filters({ period: 'today' })), 'since')).toBe(false)
     expect(archivedCountQueryOf(filters()).status).toBe('archived')
     expect(archivedCountQueryOf(filters()).limit).toBe(1)
+    // The archive count follows the reader's other filters; the period is
+    // deliberately ignored because archived rows are older than any window.
+    const scoped = archivedCountQueryOf(filters({ period: '7d', source: 'user', kind: 'approval', search: ' x ', sessionId: 's-1' }))
+    expect(Object.hasOwn(scoped, 'since')).toBe(false)
+    expect(scoped.sources).toEqual(['user'])
+    expect(scoped.kinds).toEqual(['approval'])
+    expect(scoped.search).toBe('x')
+    expect(scoped.scope).toEqual({ sessionId: 's-1' })
   })
 })
 
@@ -265,6 +276,13 @@ describe('row facts', () => {
     expect(detectorFamilyOf('team/task:completed')).toBe('task')
     expect(detectorFamilyOf('user-questions:continued')).toBe('question')
     expect(detectorFamilyOf('session/new-turn')).toBe('session')
+    // Phase 6 auto-closed suggestions: the closure reason is a named family,
+    // and the cap code wins over the generic supersede check.
+    expect(detectorFamilyOf('user/message:superseded')).toBe('superseded')
+    expect(detectorFamilyOf('prose-gate:superseded-by-cap')).toBe('cap')
+    expect(detectorFamilyOf('prose-gate:superseded-by-scope-change')).toBe('superseded')
+    expect(detectorFamilyOf('prose-gate:duplicate-of-promoted')).toBe('duplicate')
+    expect(detectorFamilyOf('prose-gate:expired-unreviewed')).toBe('expired')
     expect(detectorFamilyOf('something-else')).toBe('other')
     expect(detectorCodeOf(makeAnswered())).toBeUndefined()
   })
@@ -284,6 +302,38 @@ describe('row facts', () => {
     expect(isRegisterRecord(makeItemWithoutResolution())).toBe(false)
     expect(resolutionKindOf(makeAnswered())).toBe('answered')
     expect(resolutionKindOf(makeDetected())).toBe('detected-closed')
+  })
+})
+
+describe('journal split, narrowing and the export preview', () => {
+  it('splits rows by resolution actor, preserving each side’s order', () => {
+    const sides = splitRegisterItems(selectRegisterItems(registerFixtures(), filters({ period: 'all' }), NOW))
+    expect(sides.auto.map(item => item.id)).toEqual(['reg-superseded', 'reg-detected'])
+    expect(sides.user.map(item => item.id)).toEqual(['reg-inflight', 'reg-answered', 'reg-dismissed', 'reg-recent'])
+    expect(sides.user.length + sides.auto.length).toBe(6)
+  })
+
+  it('treats only non-period narrowing as a filter (the period has its own empty copy)', () => {
+    expect(isNarrowed(INITIAL_REGISTER_FILTERS)).toBe(false)
+    expect(isNarrowed(filters({ period: 'today' }))).toBe(false)
+    expect(isNarrowed(filters({ period: 'archive' }))).toBe(false)
+    expect(isNarrowed(filters({ source: 'user' }))).toBe(true)
+    expect(isNarrowed(filters({ search: 'x' }))).toBe(true)
+    expect(isNarrowed(filters({ sessionId: 's' }))).toBe(true)
+  })
+
+  it('counts exactly what the chosen options will write', () => {
+    expect(exportPreviewOf(20, 4, 2, false)).toEqual({
+      included: 20, archivedIncluded: 0, archivedExcluded: 4, inFlight: 2,
+    })
+    expect(exportPreviewOf(20, 4, 2, true)).toEqual({
+      included: 24, archivedIncluded: 4, archivedExcluded: 0, inFlight: 2,
+    })
+    // The archive period has no active population; its preview is archive-only.
+    expect(exportPreviewOf(0, 7, 0, true)).toEqual({
+      included: 7, archivedIncluded: 7, archivedExcluded: 0, inFlight: 0,
+    })
+    expect(exportPreviewOf(0, 7, 0, false).included).toBe(0)
   })
 })
 

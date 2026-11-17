@@ -5,7 +5,7 @@ and edits the settings section) · Durability & Integrity (persists the settings
 **Date:** 2026-11-15
 
 > Intent spec. It states what the capability is for and what it must do; it does not describe
-> files, functions or snippets. The design packet and the code own mechanics.
+> files, functions or snippets. The code and the operator documents own the mechanics.
 
 ## Definitions
 
@@ -118,7 +118,12 @@ and edits the settings section) · Durability & Integrity (persists the settings
    extraction preference is on **and** the deployment configures a non-empty provider route and
    model id. If either condition is missing, no request is made, no byte is sent, and the candidate
    proceeds exactly as if extraction did not exist. Configuration without consent is dormant;
-   consent without configuration has no effect.
+   consent without configuration has no effect. *(2026-11-16)* The settings read reports whether the
+   deployment configures the provider/model (an optional, additive fact), so the consent surface can
+   state "not configured" truthfully instead of implying a switch will do something. The fact is a
+   deployment capability, never a claim about the user's consent: a preference already on stays
+   operable so it can be withdrawn, and an older Host that cannot report the fact is rendered
+   neutrally rather than as unconfigured.
 2. **One egress path, and only one.** The domain permits no second path off the machine: capture
    folds, the register, the page's reads and writes, the settings record, the backfill and the
    delivery messages are all local. Sending a reply into a session is not egress by this plugin —
@@ -466,13 +471,14 @@ And   the candidate is emitted exactly as the gate produced it, still confirmabl
 
 - **What exactly should the disclosure say, and who signs it off?** The contract states the
   obligations; the final sentences, length and localisation are Surfaces' rendering with the product
-  owner's sign-off. The extraction sentence is the one that must not drift from the design
-  packet's statement of what leaves the machine.
-- **Should a configured-but-off deployment be shown as "available" in the settings section?** If the
-  deployment configures a provider and the preference is off, should the row say extraction is
-  available and off, or nothing at all? The honest answer needs the settings section's owner and the
-  operator documentation to agree on what the user is being told.
+  owner's sign-off. The extraction sentence is the one that must not drift from this spec's
+  statement of what leaves the machine.
+- **Should a configured-but-off deployment be shown as "available" in the settings section?**
+  Resolved 2026-11-16: the settings read carries the additive `extractionAvailable` fact. An unset
+  preference on an unconfigured deployment says "Not configured by this deployment" with the switch
+  disabled; a preference already on stays operable so consent can be withdrawn. An older Host that
+  cannot report the fact renders neutrally rather than claiming availability.
 - **Should an extraction failure ever be observable?** The design hides it: the candidate simply
-  stands. Whether the settings section or the Candidates surface should mention that
+  stands. Whether the settings section or the Review surface should mention that
   model-assisted extraction is unavailable (unconfigured, over budget, or failing) is a product
   question for Surfaces; this context's contract is only that the candidate is unchanged.

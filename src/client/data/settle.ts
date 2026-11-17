@@ -490,6 +490,11 @@ export function createSettleController(deps: SettleDeps): SettleController {
     planFor: planOf,
 
     canAnswer(item: OpenItemRecord): boolean {
+      // A `stale` item is listed as Needs you, but the reply route refuses any
+      // item that is not `open` (`src/host/delivery.ts` guard 4), so answering
+      // in place is not possible in this build. The page explains that and
+      // offers the session instead of rendering a control that cannot work
+      // (D10 fallback); revisit when Phase 2 adds route support.
       if (item.state !== 'open') return false
       // Open items route to the delivery matrix at worst, so any open item is
       // answerable; track 1/2 only change which channel carries it.

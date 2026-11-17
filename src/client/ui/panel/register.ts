@@ -28,6 +28,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 
 import type { OpenItemRecord } from '../../../shared/schema'
 import { LOCALE_NAMESPACE } from '../../locales'
+import type { AnswerSignalStore } from '../../data/answer-signal'
 import type { InboxTransport } from '../../data/transport'
 import { OpenItemsPanel } from './OpenItemsPanel'
 import type { OpenInboxOptions } from '../handoff'
@@ -68,6 +69,11 @@ export interface OpenItemsPanelDeps {
    * @param options - item/session to focus and the section to land on.
    */
   readonly openInbox: (options?: OpenInboxOptions) => void
+  /**
+   * App-scoped answer signal (H10). The composition root owns the one store;
+   * absent in a composition or register test that predates it.
+   */
+  readonly answerSignal?: AnswerSignalStore
   /** Opt-in visible-surface poll interval in ms; omitted or 0 disables polling. */
   readonly pollMs?: number
 }
@@ -114,6 +120,7 @@ export function registerOpenItemsPanel(ctx: Context, deps: OpenItemsPanelDeps): 
         transport: deps.transport,
         pollMs: deps.pollMs ?? 0,
         openInbox: deps.openInbox,
+        ...(deps.answerSignal === undefined ? {} : { answerSignal: deps.answerSignal }),
         onConnectionReset: (listener: () => void) => scope.on('connection/reset', listener),
         reveal: (item: OpenItemRecord): RevealResult => revealToolRow(item.source.sessionId, item.source.callId),
         handoff: (item: OpenItemRecord): HandoffResult => handoffShippedAsk(scope, item),

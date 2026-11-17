@@ -70,7 +70,7 @@ cannot send from a deployment that never configured a model.
 
 ## Consequences
 
-- Settings → Open Items must exist and be discoverable; its copy is the consent, and the extraction
+- Settings → Open items capture must exist and be discoverable; its copy is the consent, and the extraction
   row must state the two conditions and that nothing leaves the machine while it is off.
 - Every new model-facing surface must come with its own preference and a decision recorded here or
   in a successor ADR; it may not piggyback on the always-on declaration tool.

@@ -6,6 +6,10 @@
  * margin, 13px content scale, section dividers from the tool-card language.
  * No accent border, no elevation, no colour literals.
  *
+ * The raise card reuses the same enclosure and rhythm, adding only the pager
+ * row (``.dsh-oi-raisePager``/``.dsh-oi-raisePosition``): a position line between
+ * the two step buttons, tabular so "1 of 10" does not jitter.
+ *
  * Round-4 consistency pass: the answer choices are the shared native-radio list
  * (its geometry lives in the client stylesheet because the page and the panel
  * own it, not the card), the action row follows the page's answer form — quiet
@@ -163,6 +167,21 @@ export const CARD_STYLES = `
   font: var(--dsw-font-xxs-12);
   margin: 0;
   overflow-wrap: anywhere;
+}
+.dsh-oi-raise {
+  gap: 8px;
+}
+.dsh-oi-raisePager {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+.dsh-oi-raisePosition {
+  color: var(--dsw-alias-label-tertiary);
+  flex: 1;
+  font: var(--dsw-font-xxxs-11);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 @media (pointer: coarse) {
   .dsh-oi-cardTextField { font-size: 16px; }

@@ -9,12 +9,14 @@ import type { ReplyPayload } from '../../../src/shared/schema'
 import { OpenItemsRpcError } from '../../../src/client/data/transport'
 import {
   answerTextOf,
+  dismissRequest,
   failureOf,
   failureOfDelivery,
   hydrationRequest,
   newDeliveryId,
   outcomeCopyKey,
   recoveryOf,
+  reopenRequest,
   replyRequest,
 } from '../../../src/client/ui/card/requests'
 
@@ -41,6 +43,25 @@ describe('replyRequest', () => {
   it('keeps a dismiss payload intact', () => {
     const request = replyRequest({ id: 'item-1', version: 1 }, { type: 'dismiss' }, 'd-1')
     expect(request.payload).toEqual({ type: 'dismiss' })
+  })
+
+  it('carries confirmedWake only when the user explicitly confirmed', () => {
+    expect(replyRequest({ id: 'item-1', version: 1 }, { type: 'option', option: 'A' }, 'd-1'))
+      .not.toHaveProperty('confirmedWake')
+    expect(replyRequest({ id: 'item-1', version: 1 }, { type: 'option', option: 'A' }, 'd-1', { confirmedWake: false }))
+      .not.toHaveProperty('confirmedWake')
+    expect(replyRequest({ id: 'item-1', version: 1 }, { type: 'option', option: 'A' }, 'd-1', { confirmedWake: true }))
+      .toMatchObject({ confirmedWake: true })
+  })
+})
+
+describe('dismissRequest / reopenRequest', () => {
+  it('names the dismiss action with the acted-on CAS version', () => {
+    expect(dismissRequest({ id: 'item-1', version: 7 })).toEqual({ itemId: 'item-1', expectedVersion: 7 })
+  })
+
+  it('reopens the record the dismiss route returned', () => {
+    expect(reopenRequest({ id: 'item-1', version: 8 })).toEqual({ itemId: 'item-1', expectedVersion: 8 })
   })
 })
 

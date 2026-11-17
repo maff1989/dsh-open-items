@@ -4,7 +4,7 @@
 rendering it · **Date:** 2026-11-15
 
 > Intent spec. It states what the capability is for and what it must do; it does not describe files,
-> functions or snippets. The design packet and the code own mechanics.
+> functions or snippets. The code and the operator documents own the mechanics.
 
 ## Definitions
 
@@ -15,7 +15,7 @@ uses them with extra conditions.
 - **Inference** — producing an item from a turn's text or from plan state by a heuristic, rather
   than deriving it from a harness artifact. An inferred item is always a candidate unless promoted.
 - **Candidate** — the tier of an inferred item: never counted as Needs you, never answerable as an
-  item, and shown in the Candidates section with its evidence. A candidate is not a state, not a
+  item, and shown in the Review section with its evidence. A candidate is not a state, not a
   severity and not a confidence percentage.
 - **Candidate gate** — the bounded policy that turns inference into candidates: what may be
   inferred, how many, how it is corrected, and when it closes.
@@ -337,6 +337,23 @@ Then  no candidate from "s-1" reaches the register, the gate's candidate from "s
   which deliberately over-suppresses that session's other prose candidates of the kind because a
   dismissal quietly resurfacing is the worse failure. The widening is specified under Migration and
   reconciliation closures; nothing in the design generalises a live suppression.
+- **Automatic closures are reported, never silent (2026-11-16).** A suggestion closed without the
+  user asking (supersession, the batch cap, reconciliation or activation retirement) remains an
+  ordinary resolution row in the register with its detector reason — History is the per-record
+  truth — and the Host also exposes a bounded report of how many closed since it started, when the
+  last one closed and the largest reason buckets. The report is a diagnostic, not a durable count:
+  it is absent (never a fabricated zero) when nothing closed or after a restart, and a surface must
+  say "since the host started" rather than imply completeness. The closure rules themselves are
+  unchanged; only their visibility is.
+- **Unreviewed suggestions decay on a stated window (2026-11-16).** A candidate-tier item in
+  `open`/`stale` older than the configured window (default 14 days; `0` disables) is closed by the
+  Host's existing sweep as an automatic resolution with the reason *expired — not reviewed*. The
+  closure is an ordinary detector closure: it is recorded in History, counted in the bounded expiry
+  report, and writes **no** suppressor, so a later raise or a user reopen can bring the row back. The
+  pass is bounded per sweep and runs only where the Host already sweeps (activation and the hourly
+  sweep), never on a read. The unfinished-plan aggregate decays like any other candidate because it
+  is candidate-tier; its emission rules are unchanged. A preference to stop emitting low-signal
+  aggregates is a separate decision, not hidden inside decay.
 - **The plan aggregate is one row per session, and it is not governed by the prose preference.**
   A whole-list plan write has no per-item identity; the plan is the unit of intent, and per-item rows
   would be noise. The prose-candidate preference gates the prose gate only; the aggregate is always
@@ -383,17 +400,18 @@ register executes them; Durability & Integrity owns the migration mechanics, ord
 
 ### Deferred Decisions
 
-- **Candidate expiry by time.** The design closes candidates by supersession, suppression, the
-  session bound, or the migration and reconciliation closures above; a time-to-live is deliberately
-  not defined. Seam: the supersession codes and the bound are the lifecycle closure paths, so a TTL
-  could be added as another bounded closer.
+- **A user-facing candidate-decay preference.** Unreviewed suggestions decay on a deployment-set
+  window (`candidateDecayDays`, default 14; `0` disables) and the closure is visible in Review and
+  History (decided 2026-11-16). Whether the user should see or change the window in Settings is not
+  decided; the seam is the deployment configuration and the same sweep.
 - **A model-proposed item (a detector, rather than a second opinion).** Extraction may not create.
   Whether any model may ever *propose* a candidate is a consent question for
   [Model Contract & Consent](../../model-contract/CONTEXT.md); the seam is the extraction verdict's
   shape, which has no "create" outcome.
-- **Bulk confirmation.** The Candidates section may let the user confirm several candidates in one
-  review step. Whether a bulk action is one write per item or a batch contract is not decided;
-  the seam is promotion's per-item compare-and-set write.
+- **Bulk confirmation beyond a sibling group.** A sibling group can be confirmed or suppressed
+  together with per-item results (decided 2026-11-16: one compare-and-set write per member, one
+  re-read, partial failure named row by row). Selecting across groups is not decided; the seam is
+  the same per-item promotion write.
 
 ## Testing Strategy
 
@@ -416,13 +434,13 @@ register executes them; Durability & Integrity owns the migration mechanics, ord
   assertion that a closure and a historical candidate are never extracted.
 - Determinism: the gate is tested as a pure function with a fixed turn number; a replay test folds
   the same log twice and asserts identical ids and no second raise.
-- Copy honesty: the Candidates surface copy says the check is a heuristic on the final message, may
+- Copy honesty: the Review surface copy says the check is a heuristic on the final message, may
   miss decisions, and that the kind is a correctable guess.
 
 ## Out of Scope
 
 - **The item lifecycle the candidate enters on promotion** — Attention Register's.
-- **How the Candidates section renders evidence, the inferred-kind badge and the controls** —
+- **How the Review section renders evidence, the inferred-kind badge and the controls** —
   Surfaces'.
 - **The tool's declared surface, the consent record and the egress policy** — Model Contract &
   Consent's; this spec states only the hand-off the boundary must respect.

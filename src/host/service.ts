@@ -20,6 +20,7 @@ import { buildRegister, buildSnapshot, countSummary, matchingCount, type Registe
 import {
   PROTOCOL_VERSION,
   type BackfillReportRecord,
+  type CandidateExpiryReport,
   type PromotePatch,
   type SettingsPatch,
   type SettingsRecord,
@@ -367,6 +368,26 @@ export class OpenItemsService extends Service implements CaptureSink, ReplyStore
   }
 
   /**
+   * Wake one snoozed item now (W2): `snoozed → open`, idempotent for an
+   * already-open item, and a stale CAS token is a conflict.
+   * @param id - item id.
+   * @param expectedVersion - CAS token from the row the user acted on.
+   * @returns the woken (or already-awake) record.
+   */
+  wake(id: OpenItemId, expectedVersion: number | undefined): Promise<OpenItemRecord> {
+    return this.store.wake(id, expectedVersion)
+  }
+
+  /**
+   * The automatic candidate-closure aggregate (W4), or undefined when nothing
+   * was closed in this Host process. Never a fabricated zero.
+   * @returns the bounded expiry report, or undefined.
+   */
+  candidateExpiry(): CandidateExpiryReport | undefined {
+    return this.store.candidateExpiryReport()
+  }
+
+  /**
    * Append one reply attempt (append-only delivery state machine).
    * @param id - item id.
    * @param expectedVersion - CAS token.
@@ -521,7 +542,14 @@ export class OpenItemsService extends Service implements CaptureSink, ReplyStore
     return this.store.deleteSuppressor(prefix)
   }
 
-  /** Run one retention sweep (the plugin runs it hourly and at open). */
+  /**
+   * Run one retention sweep (the plugin runs it hourly and at open).
+   *
+   * The sweep is also the only call site of the bounded candidate decay pass
+   * (Phase 6 R3): unreviewed suggestions past `candidateDecayDays` close with a
+   * detector record there, never on a read, and with no separate timer.
+   * @returns what the sweep did, including the decay pass.
+   */
   sweep(): Promise<SweepReport> {
     return this.store.sweep()
   }

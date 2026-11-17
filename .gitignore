@@ -1,5 +1,6 @@
-node_modules/
+node_modules
 lib/
+.plans/
 tests/.tmp-*/
 .pnpm-store/
 .pnpm-cache/

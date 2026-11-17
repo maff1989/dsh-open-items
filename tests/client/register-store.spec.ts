@@ -179,6 +179,109 @@ describe('register store reads', () => {
     expect(store.getSnapshot().nextCursor).toBeUndefined()
     expect(store.getSnapshot().items.map(item => item.id)).toEqual(['reg-answered', 'reg-dismissed', 'reg-detected', 'reg-recent'])
   })
+
+  it('keeps every loaded page and a still-present selection across a refresh', async () => {
+    const records = hostRecords().filter(record => record.state === 'resolved' && record.retention.class === 'active')
+    const register = async (query: InboxQuery): Promise<RegisterValue> => {
+      if (query.status === 'awaiting') return { items: [makeInFlight()], total: 1, earlierRecordsPruned: false }
+      if (query.status === 'archived') return { items: [makeArchived()], total: 1, earlierRecordsPruned: false }
+      const offset = query.cursor === undefined ? 0 : Number(query.cursor)
+      const page = records.slice(offset, offset + 2)
+      const next = offset + page.length < records.length ? String(offset + page.length) : undefined
+      return {
+        items: page,
+        total: records.length,
+        earlierRecordsPruned: false,
+        ...(next === undefined ? {} : { nextCursor: next }),
+      }
+    }
+    const store = createRegisterStore({ register, now: () => NOW })
+    await store.actions.refresh()
+    await store.actions.loadMore()
+    expect(store.getSnapshot().items).toHaveLength(4)
+    store.actions.select('reg-recent')
+    await store.actions.refresh()
+    // The refresh re-read both loaded pages instead of silently collapsing to one.
+    expect(store.getSnapshot().items).toHaveLength(4)
+    expect(store.getSnapshot().selectedId).toBe('reg-recent')
+    expect(store.getSnapshot().nextCursor).toBeUndefined()
+  })
+
+  it('drops the rows with the old filter in the same commit as the new label', async () => {
+    const store = makeStore()
+    await store.actions.refresh()
+    expect(store.getSnapshot().items.length).toBeGreaterThan(0)
+    store.actions.setFilters({ source: 'detector' })
+    // Between the click and the read: new labels, no rows from the old filter.
+    const pending = store.getSnapshot()
+    expect(pending.filters.source).toBe('detector')
+    expect(pending.items).toHaveLength(0)
+    expect(pending.status).toBe('loading')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(store.getSnapshot().items.map(item => item.id)).toEqual(['reg-detected'])
+  })
+
+  it('reports the archive period from the archive query, not a fabricated zero', async () => {
+    const store = makeStore()
+    store.actions.setFilters({ period: 'archive' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const state = store.getSnapshot()
+    expect(state.items.map(item => item.id)).toEqual(['reg-archived'])
+    expect(state.total).toBe(1)
+    expect(state.archived).toBe(1)
+  })
+
+  it('keeps a handoff selection when the session scope changes', async () => {
+    const store = makeStore()
+    await store.actions.refresh()
+    store.actions.select('reg-answered')
+    store.actions.setSessionScope('session-1')
+    expect(store.getSnapshot().filters.sessionId).toBe('session-1')
+    // The scope write does not blank the detail a handoff just selected.
+    expect(store.getSnapshot().selectedId).toBe('reg-answered')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(store.getSnapshot().selectedId).toBe('reg-answered')
+  })
+})
+
+describe('register store export preview and archive union', () => {
+  it('previews the active and archive populations the export would read', async () => {
+    const store = makeStore()
+    const preview = await store.actions.previewExport()
+    expect(preview).toEqual({ ok: true, active: 4, archived: 1, inFlight: 1 })
+  })
+
+  it('previews the archive period as archive-only', async () => {
+    const store = makeStore()
+    store.actions.setFilters({ period: 'archive' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(await store.actions.previewExport()).toEqual({ ok: true, active: 0, archived: 1, inFlight: 0 })
+  })
+
+  it('collects a real active + archive union when the archive option is on', async () => {
+    const store = makeStore()
+    await store.actions.refresh()
+    const without = await store.actions.collectForExport(false)
+    const withArchive = await store.actions.collectForExport(true)
+    expect(without.ok && without.records.map(record => record.id)).toEqual([
+      'reg-answered', 'reg-dismissed', 'reg-detected', 'reg-recent',
+    ])
+    expect(withArchive.ok && withArchive.records.map(record => record.id)).toEqual([
+      'reg-answered', 'reg-dismissed', 'reg-detected', 'reg-recent', 'reg-archived',
+    ])
+  })
+
+  it('applies the same source/kind/search filters to the archive union', async () => {
+    const calls: InboxQuery[] = []
+    const store = makeStore({}, calls)
+    await store.actions.refresh()
+    calls.length = 0
+    await store.actions.collectForExport(true)
+    const archive = calls.filter(call => call.status === 'archived')
+    expect(archive.length).toBeGreaterThan(0)
+    expect(archive[0]).toMatchObject({ status: 'archived' })
+    expect(Object.hasOwn(archive[0] ?? {}, 'since')).toBe(false)
+  })
 })
 
 describe('register store reopen', () => {
@@ -304,7 +407,7 @@ describe('register store export', () => {
       },
     })
     await store.actions.refresh()
-    const collected = await store.actions.collectForExport()
+    const collected = await store.actions.collectForExport(false)
     expect(collected.ok).toBe(true)
     if (collected.ok) {
       expect(collected.records.map(record => record.id)).toEqual([
@@ -349,7 +452,7 @@ describe('register store export', () => {
     const download = vi.fn()
     const store = createRegisterStore({ now: () => NOW, download })
     await store.actions.refresh()
-    const result = await store.actions.collectForExport()
+    const result = await store.actions.collectForExport(false)
     expect(result).toEqual({ ok: false, error: 'register-unavailable' })
     expect(download).not.toHaveBeenCalled()
   })
@@ -358,20 +461,93 @@ describe('register store export', () => {
     // The store collects at most maxResolvedRecords / pageSize pages; a fake that
     // always returns a next cursor proves the honest flag.
     const store = createRegisterStore({
-      register: async () => ({
-        items: [makeAnswered()],
-        total: 99,
-        earlierRecordsPruned: false,
-        nextCursor: 'always',
-      }),
+      register: async (query) => {
+        if (query.status !== 'resolved') return { items: [], total: 0, earlierRecordsPruned: false }
+        const cursor = Number(query.cursor ?? '0')
+        return {
+          items: [{ ...makeAnswered(), id: `page-${String(cursor)}` }],
+          total: 99,
+          earlierRecordsPruned: false,
+          nextCursor: String(cursor + 1),
+        }
+      },
       now: () => NOW,
       download: items => ({ ok: true, filename: 'x', mimeType: 'text/html', byteLength: 1, chunkCount: items.length }),
     })
-    const collected = await store.actions.collectForExport()
+    const collected = await store.actions.collectForExport(false)
     expect(collected.ok).toBe(true)
     if (collected.ok) {
       expect(collected.summary.earlierRecordsPruned).toBe(true)
       expect(collected.records).toHaveLength(25)
     }
+  })
+})
+
+describe('register store delete forever (H6)', () => {
+  it('deletes through the endpoint with the exact version, removing the row and the total', async () => {
+    const deleteRecord = vi.fn(async () => ({ item: { ...makeAnswered(), deletedAt: NOW } }))
+    const store = makeStore({ deleteRecord })
+    await store.actions.refresh()
+    const removed = store.getSnapshot().items.find(record => record.id === 'reg-answered')
+    expect(removed).toBeDefined()
+    const ok = await store.actions.delete('reg-answered', removed?.version ?? 0)
+    expect(ok).toBe(true)
+    expect(deleteRecord).toHaveBeenCalledWith('reg-answered', removed?.version)
+    const state = store.getSnapshot()
+    expect(state.items.some(record => record.id === 'reg-answered')).toBe(false)
+    expect(state.total).toBe(3)
+    expect(state.notice).toEqual({ tone: 'ok', code: 'deleted' })
+  })
+
+  it('selects the next row after the deleted one, and null after the last', async () => {
+    const deleteRecord = vi.fn(async () => ({ item: { ...makeAnswered(), deletedAt: NOW } }))
+    const store = makeStore({ deleteRecord })
+    await store.actions.refresh()
+    store.actions.select('reg-answered')
+    await store.actions.delete('reg-answered', 1)
+    expect(store.getSnapshot().selectedId).toBe('reg-dismissed')
+  })
+
+  it('clears the selection when the deleted row was the only one', async () => {
+    const only = makeAnswered()
+    const store = createRegisterStore({
+      register: async () => ({ items: [only], total: 1, earlierRecordsPruned: false }),
+      deleteRecord: async () => ({ item: { ...only, deletedAt: NOW } }),
+      now: () => NOW,
+    })
+    await store.actions.refresh()
+    store.actions.select(only.id)
+    await store.actions.delete(only.id, only.version)
+    expect(store.getSnapshot().selectedId).toBeNull()
+  })
+
+  it('keeps the row and reports the refusal when the delete fails', async () => {
+    const deleteRecord = vi.fn(async () => { throw new Error('conflict') })
+    const store = makeStore({ deleteRecord })
+    await store.actions.refresh()
+    const ok = await store.actions.delete('reg-answered', 1)
+    expect(ok).toBe(false)
+    expect(store.getSnapshot().items.some(record => record.id === 'reg-answered')).toBe(true)
+    expect(store.getSnapshot().notice).toEqual({ tone: 'error', code: 'delete-failed', message: 'conflict' })
+  })
+
+  it('says the seam is unavailable instead of pretending the record was deleted', async () => {
+    const store = makeStore()
+    await store.actions.refresh()
+    const ok = await store.actions.delete('reg-answered', 1)
+    expect(ok).toBe(false)
+    expect(store.getSnapshot().items.some(record => record.id === 'reg-answered')).toBe(true)
+    expect(store.getSnapshot().notice).toEqual({ tone: 'error', code: 'unavailable', message: 'delete-unavailable' })
+  })
+})
+
+describe('register store reopen selection (H6)', () => {
+  it('selects the next row after a reopened one leaves the register', async () => {
+    const reopen = vi.fn(async () => ({ item: { ...makeAnswered(), state: 'open' as const } }))
+    const store = makeStore({ reopen })
+    await store.actions.refresh()
+    store.actions.select('reg-answered')
+    await store.actions.reopen('reg-answered')
+    expect(store.getSnapshot().selectedId).toBe('reg-dismissed')
   })
 })

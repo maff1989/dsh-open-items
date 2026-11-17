@@ -4,7 +4,7 @@
 transitions to Answering & Delivery and Surfaces · **Date:** 2026-11-15
 
 > Intent spec. It states what the capability is for and what it must do; it does not describe
-> files, functions or snippets. The design packet and the code own mechanics.
+> files, functions or snippets. The code and the operator documents own the mechanics.
 
 ## Definitions
 
@@ -108,7 +108,12 @@ also defines the term, this section states the conditions the register adds.
 - **Suppress** — the candidate action that resolves the candidate as dismissed and writes the
   suppressor for its dedupe key prefix.
 - **Snooze / wake** — the user defers a live item until a stated instant (`snoozed`); when the
-  instant is reached the register returns it to `open`.
+  instant is reached the register returns it to `open`. A deferral is revisitable (2026-11-16): the
+  item can be re-snoozed to a different instant or woken immediately, waking returns it to `open`,
+  is idempotent for an already-live item, and a stale compare-and-set token is reported as a
+  conflict rather than a wake. A snoozed item states the instant it returns, and when the record
+  proves repeated deferrals the row may state how many times it has been snoozed — never a count the
+  record cannot prove.
 - **Delete forever** — the explicit, confirmed user action that writes a tombstone. It is the
   only user action that removes an item from the register's reads.
 
@@ -183,7 +188,7 @@ time, by a cap, or by a later scan.
 3. As the user, I want severity and blocking to be separate facts about the work, so that an
    urgent-looking item that no longer blocks does not shout, and a quiet item that truly blocks
    does not hide.
-4. As the user, I want my answer to put the item into "waiting on the work" rather than "done",
+4. As the user, I want my answer to put the item into "Waiting on the agent" rather than "done",
    so that the register tells me the truth about whether the work acted on it.
 5. As the user, I want every ending recorded with who ended it and how, so that I can read back
    what I decided and what closed on its own.
@@ -362,6 +367,13 @@ Then  the item is `open` again, its snooze instant is cleared, a woken audit ent
 - **The invariants become tests.** The closed vocabularies, the state/evidence agreement, the
   dedupe-merge identity, the merge precedence, the bounds and the refusals are all asserted as
   invariant tests rather than left to individual story tests.
+
+- **An expired suggestion is an ordinary closure, not an archive (2026-11-16).** A candidate-tier
+  item in `open`/`stale` older than the configured decay window is resolved `detected-closed` with
+  the reason *expired — not reviewed*: it becomes a History record, the bounded expiry report counts
+  it, and no suppressor is written, so a later raise or reopen can bring it back. Nothing is
+  archived or hidden by the sweep.
+
 
 ### Deferred Decisions
 

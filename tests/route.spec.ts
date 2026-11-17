@@ -17,6 +17,10 @@ import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection'
 import { Context } from '@deepseek-ai/cordis'
 
 import type { DerivedItemDraft } from '../src/host/capture-contract'
+import {
+  CANDIDATE_EXPIRED_UNREVIEWED_CODE,
+  DEFAULT_CANDIDATE_DECAY_DAYS,
+} from '../src/host/candidate-decay'
 import { Config } from '../src/host/config'
 import type { ReplyEngine } from '../src/host/delivery-contract'
 import { apply } from '../src/host/index'
@@ -25,7 +29,7 @@ import type { OpenItemsRouteDeps } from '../src/host/route'
 import { OPEN_ITEMS_ENDPOINTS, createOpenItemsRoute } from '../src/host/route'
 import { OpenItemsService } from '../src/host/service'
 import { OpenItemsStore } from '../src/host/store'
-import { OPEN_ITEMS_ROUTE_PATH, type RouteReply } from '../src/shared/protocol'
+import { OPEN_ITEMS_ROUTE_PATH, LIMITS, type RouteReply } from '../src/shared/protocol'
 import { MAX_BODY_CHARS, MAX_OPTIONS, MAX_TITLE_CHARS } from '../src/shared/records'
 import { createFakeDomain, type FakeDomain } from './fake-domain'
 import { makeItem } from './fixtures'
@@ -184,8 +188,15 @@ describe('hello', () => {
       canDeliver: false,
       canRegister: true,
       hasContextLine: false,
+      canSearch: true,
+      canSort: true,
+      canSnoozeWake: true,
+      canBatch: true,
+      hasExpiryReport: true,
     })
     expect(hello).not.toHaveProperty('timedMode')
+    // W4: nothing was auto-closed, so there is no report to claim.
+    expect(hello).not.toHaveProperty('candidateExpiry')
   })
 
   it('advertises delivery and the optional flags when the deployment has them', async () => {
@@ -230,6 +241,78 @@ describe('hello', () => {
       itemId: 'x', expectedVersion: 1, deliveryId: 'd1', payload: { type: 'text', text: 'ok' },
     })).toBe('agent-unavailable')
   })
+
+  it('reports candidateExpiry only once a suggestion was auto-closed', async () => {
+    const harness = await mount()
+    const artifactId = 'prose:t3:abcdef123456'
+    const candidate = {
+      artifactId,
+      kind: 'question' as const,
+      tier: 'candidate' as const,
+      severity: 2 as const,
+      title: 'Inferred question?',
+      body: 'Inferred from the turn.',
+      sessionId: 'session-1',
+      detectorCode: 'prose-gate:decision-request',
+      detectedBy: ['regex-gate' as const],
+      blocking: false,
+    }
+    await harness.service.upsertDerived([candidate])
+    await harness.service.upsertDerived([{
+      ...candidate,
+      closes: { artifactId, kind: 'detected-closed' as const, code: 'user/message:superseded', at: NOW },
+    }])
+
+    const hello = await ok<{
+      capabilities: { hasExpiryReport: boolean }
+      candidateExpiry?: { closed: number; lastClosedAt?: number; reasons: readonly { code: string; count: number }[] }
+    }>(harness, 'hello')
+    expect(hello.capabilities.hasExpiryReport).toBe(true)
+    expect(hello.candidateExpiry).toEqual({
+      closed: 1,
+      lastClosedAt: NOW,
+      reasons: [{ code: 'user/message:superseded', count: 1 }],
+    })
+    expect(hello.candidateExpiry!.reasons.length).toBeLessThanOrEqual(LIMITS.expiryReportMaxReasons)
+  })
+
+  it('reports a decayed suggestion in candidateExpiry with the detector reason', async () => {
+    const day = 24 * 60 * 60 * 1000
+    const then = 1_700_000_000_000
+    const openedAt = then + DEFAULT_CANDIDATE_DECAY_DAYS * day
+    const old = makeItem({
+      id: '018f0a3e-7b1c-7c2d-8a9b-0c1d2e3f4a5b',
+      tier: 'candidate',
+      blocking: false,
+      title: 'Old unreviewed suggestion?',
+      source: { sessionId: 'session-1' },
+      occurrences: [{ sessionId: 'session-1', seenAt: then }],
+      dedupeKey: 'derived|question|session-1|prose:t1:abcdef123456',
+      detectedBy: ['regex-gate'],
+      firstSeenAt: then,
+      lastSeenAt: then,
+      updatedAt: then,
+      history: [{ at: then, action: 'raised', detail: 'prose-gate:decision-request' }],
+    })
+    const domain = createFakeDomain({ records: { items: [old] } })
+    const ctx = new Context()
+    ctx.provide('storageDomain', { open: async () => domain })
+    // The activation sweep inside `open` is the decay call site (Phase 6 R3).
+    const store = await OpenItemsStore.open(ctx, { now: () => openedAt })
+    const service = new OpenItemsService(ctx, store)
+    const route = createOpenItemsRoute({ service, now: () => openedAt })
+
+    const hello = await ok<{
+      capabilities: { hasExpiryReport: boolean }
+      candidateExpiry?: { closed: number; lastClosedAt?: number; reasons: readonly { code: string; count: number }[] }
+    }>({ route, service, store, domain, ctx }, 'hello')
+    expect(hello.capabilities.hasExpiryReport).toBe(true)
+    expect(hello.candidateExpiry).toEqual({
+      closed: 1,
+      lastClosedAt: openedAt,
+      reasons: [{ code: CANDIDATE_EXPIRED_UNREVIEWED_CODE, count: 1 }],
+    })
+  })
 })
 
 describe('list and register', () => {
@@ -258,6 +341,46 @@ describe('list and register', () => {
 
     const clamped = await ok<{ snapshot: { items: unknown[] } }>(harness, 'list', { query: { limit: 9_999 } })
     expect(clamped.snapshot.items).toEqual([])
+  })
+
+  it('serves whole-population text and explicit sort, leaving the counts global', async () => {
+    const harness = await mount()
+    const items = []
+    for (const title of ['First item?', 'Second item?', 'Third item?', 'Fourth item?']) {
+      items.push((await harness.service.create({ title, sessionId: 'session-1', severity: 1 })).item)
+    }
+    const needle = (await harness.service.create({
+      title: 'Last item?',
+      quote: 'deep needle evidence',
+      severity: 2,
+      sessionId: 'session-1',
+    })).item
+
+    // The needle row is not on the first page of the shipped order.
+    const firstPage = await ok<{ snapshot: { items: { id: string }[] } }>(harness, 'list', { query: { limit: 1 } })
+    expect(firstPage.snapshot.items.map(row => row.id)).not.toContain(needle.id)
+
+    const found = await ok<{
+      snapshot: { items: { id: string }[]; counts: { needsYou: number }; nextCursor?: string }
+    }>(harness, 'list', { query: { text: 'DEEP NEEDLE', sort: 'newest', limit: 1 } })
+    expect(found.snapshot.items.map(row => row.id)).toEqual([needle.id])
+    expect(found.snapshot.nextCursor).toBeUndefined()
+    expect(found.snapshot.counts.needsYou).toBe(items.length + 1)
+
+    // Every first-seen timestamp is the same fixed clock instant, so `newest`
+    // falls through to the documented final id-ascending tie-break.
+    const newestFirst = await ok<{ snapshot: { items: { id: string }[] } }>(harness, 'list', {
+      query: { sort: 'newest' },
+    })
+    const allIds = [...items.map(item => item.id), needle.id].sort()
+    expect(newestFirst.snapshot.items.map(row => row.id)).toEqual(allIds)
+
+    expect(await code(harness, 'list', { query: { sort: 'urgent' } })).toBe('bad-request')
+    expect(await code(harness, 'list', { query: { text: 7 } })).toBe('bad-request')
+    expect(await code(harness, 'list', { query: { text: 'x'.repeat(513) } })).toBe('bad-request')
+    // Empty text is the documented "no narrowing" value, not a malformed field.
+    const unfiltered = await ok<{ snapshot: { items: unknown[] } }>(harness, 'list', { query: { text: '' } })
+    expect(unfiltered.snapshot.items).toHaveLength(items.length + 1)
   })
 })
 
@@ -293,6 +416,182 @@ describe('dismiss and snooze', () => {
 
     expect(await code(harness, 'snooze', { itemId: item.id, expectedVersion: 1, until: NOW })).toBe('bad-request')
     expect(await code(harness, 'snooze', { itemId: item.id, expectedVersion: 1, until: NOW + 1 })).toBe('conflict')
+  })
+
+  it('wakes a snoozed item now, idempotently, ignoring until for a wake', async () => {
+    const harness = await mount()
+    const item = await raise(harness, 'Wake me now?')
+    const snoozed = await ok<{ item: { state: string; version: number; snoozedUntil?: number } }>(harness, 'snooze', {
+      itemId: item.id,
+      expectedVersion: item.version,
+      until: NOW + 60_000,
+    })
+    expect(snoozed.item.state).toBe('snoozed')
+
+    // `until` is ignored for a wake, including a malformed or past one.
+    const woken = await ok<{ item: { state: string; version: number; snoozedUntil?: number } }>(harness, 'snooze', {
+      itemId: item.id,
+      expectedVersion: snoozed.item.version,
+      mode: 'wake',
+      until: 'not-an-instant',
+    })
+    expect(woken.item.state).toBe('open')
+    expect(woken.item.snoozedUntil).toBeUndefined()
+    expect(woken.item.version).toBe(snoozed.item.version + 1)
+
+    // Waking an already-open item is idempotent: same version, no second write.
+    const repeated = await ok<{ item: { state: string; version: number } }>(harness, 'snooze', {
+      itemId: item.id,
+      expectedVersion: woken.item.version,
+      mode: 'wake',
+    })
+    expect(repeated.item).toMatchObject({ state: 'open', version: woken.item.version })
+
+    expect(await code(harness, 'snooze', {
+      itemId: item.id,
+      expectedVersion: item.version,
+      mode: 'wake',
+    })).toBe('conflict')
+    expect(await code(harness, 'snooze', {
+      itemId: 'missing',
+      expectedVersion: 1,
+      mode: 'wake',
+    })).toBe('not-found')
+  })
+
+  it('still requires a future until for an effective set and rejects an unknown mode', async () => {
+    const harness = await mount()
+    const item = await raise(harness, 'Set a window?')
+
+    expect(await code(harness, 'snooze', { itemId: item.id, expectedVersion: item.version, mode: 'set' }))
+      .toBe('bad-request')
+    expect(await code(harness, 'snooze', {
+      itemId: item.id,
+      expectedVersion: item.version,
+      mode: 'set',
+      until: NOW,
+    })).toBe('bad-request')
+    expect(await code(harness, 'snooze', {
+      itemId: item.id,
+      expectedVersion: item.version,
+      mode: 'later',
+      until: NOW + 1,
+    })).toBe('bad-request')
+    // Absent mode keeps the pre-wake meaning: set, with a required future until.
+    expect(await code(harness, 'snooze', { itemId: item.id, expectedVersion: item.version })).toBe('bad-request')
+  })
+})
+
+describe('batch (W3)', () => {
+  it('returns one positional outcome per operation and reports a partial batch honestly', async () => {
+    const harness = await mount()
+    const a = await raise(harness, 'Batch A?')
+    const b = await raise(harness, 'Batch B?')
+    const c = await raise(harness, 'Batch C?')
+
+    const value = await ok<{
+      outcomes: {
+        action: string
+        itemId: string
+        status: string
+        code?: string
+        message?: string
+        item?: { state: string; snoozedUntil?: number }
+      }[]
+    }>(harness, 'batch', {
+      operations: [
+        { action: 'dismiss', itemId: a.id, expectedVersion: a.version, reason: 'handled elsewhere' },
+        { action: 'snooze', itemId: b.id, expectedVersion: b.version, until: NOW + 60_000 },
+        { action: 'dismiss', itemId: c.id, expectedVersion: c.version + 5 },
+      ],
+    })
+
+    expect(value.outcomes.map(outcome => [outcome.action, outcome.itemId, outcome.status])).toEqual([
+      ['dismiss', a.id, 'written'],
+      ['snooze', b.id, 'written'],
+      ['dismiss', c.id, 'conflict'],
+    ])
+    expect(value.outcomes[0]?.item).toMatchObject({ state: 'resolved' })
+    expect(value.outcomes[1]?.item).toMatchObject({ state: 'snoozed', snoozedUntil: NOW + 60_000 })
+    // A conflict is a value with a code/message and never carries an item.
+    expect(value.outcomes[2]).toMatchObject({ code: 'conflict', message: expect.any(String) })
+    expect(value.outcomes[2]).not.toHaveProperty('item')
+    // The stale operation neither rolled back nor blocked the other writes.
+    expect(harness.service.get(a.id)?.state).toBe('resolved')
+    expect(harness.service.get(b.id)?.state).toBe('snoozed')
+    expect(harness.service.get(c.id)?.state).toBe('open')
+    // No aggregate-success claim: the value is exactly the outcomes array.
+    expect(Object.keys(value)).toEqual(['outcomes'])
+  })
+
+  it('keeps applying after a per-item failure and supports wake operations', async () => {
+    const harness = await mount()
+    const item = await raise(harness, 'Batch wake?')
+    const snoozed = await harness.service.snooze(item.id, item.version, NOW + 60_000)
+    const other = await raise(harness, 'Batch other?')
+
+    const value = await ok<{ outcomes: { status: string; itemId: string; code?: string }[] }>(harness, 'batch', {
+      operations: [
+        { action: 'snooze', itemId: item.id, expectedVersion: snoozed.version, mode: 'wake' },
+        { action: 'dismiss', itemId: 'no-such-item', expectedVersion: 1 },
+        { action: 'dismiss', itemId: other.id, expectedVersion: other.version },
+      ],
+    })
+    expect(value.outcomes.map(outcome => [outcome.itemId, outcome.status, outcome.code])).toEqual([
+      [item.id, 'written', undefined],
+      ['no-such-item', 'failed', 'not-found'],
+      [other.id, 'written', undefined],
+    ])
+    // The failure did not abort the batch: both addressable writes landed.
+    expect(harness.service.get(item.id)?.state).toBe('open')
+    expect(harness.service.get(other.id)?.state).toBe('resolved')
+  })
+
+  it('rejects a malformed or over-cap request as one top-level bad-request before any write', async () => {
+    const harness = await mount()
+    const item = await raise(harness, 'Batch validation?')
+    const valid = { action: 'dismiss', itemId: item.id, expectedVersion: item.version }
+
+    const overCap = Array.from({ length: LIMITS.batchMaxItems + 1 }, (_, index) => ({
+      action: 'dismiss',
+      itemId: `missing-${index}`,
+      expectedVersion: 1,
+    }))
+    expect(await code(harness, 'batch', { operations: overCap })).toBe('bad-request')
+    expect(await code(harness, 'batch', { operations: [valid, valid] })).toBe('bad-request')
+    expect(await code(harness, 'batch', {
+      operations: [{ action: 'archive', itemId: 'x', expectedVersion: 1 }],
+    })).toBe('bad-request')
+    expect(await code(harness, 'batch', {
+      operations: [{ action: 'snooze', itemId: 'x', expectedVersion: 1 }],
+    })).toBe('bad-request')
+    expect(await code(harness, 'batch', {
+      operations: [{ action: 'snooze', itemId: 'x', expectedVersion: 1, mode: 'set', until: NOW }],
+    })).toBe('bad-request')
+    expect(await code(harness, 'batch', {
+      operations: [{ action: 'dismiss', itemId: 'x' }],
+    })).toBe('bad-request')
+    expect(await code(harness, 'batch', {})).toBe('bad-request')
+    expect(await code(harness, 'batch', { operations: 'nope' })).toBe('bad-request')
+    // Nothing was written by any refused request.
+    expect(harness.service.get(item.id)).toMatchObject({ state: 'open', version: item.version })
+
+    // Exactly the cap is accepted: every missing id is a per-item `failed`,
+    // which also proves a failing item never aborts the rest of the batch.
+    const atCap = Array.from({ length: LIMITS.batchMaxItems }, (_, index) => ({
+      action: 'dismiss',
+      itemId: `missing-at-cap-${index}`,
+      expectedVersion: 1,
+    }))
+    const capped = await ok<{ outcomes: { status: string; code?: string }[] }>(harness, 'batch', {
+      operations: atCap,
+    })
+    expect(capped.outcomes).toHaveLength(LIMITS.batchMaxItems)
+    expect(capped.outcomes.every(outcome => outcome.status === 'failed' && outcome.code === 'not-found')).toBe(true)
+
+    // `[]` is the documented valid no-op request.
+    const empty = await ok<{ outcomes: unknown[] }>(harness, 'batch', { operations: [] })
+    expect(empty.outcomes).toEqual([])
   })
 })
 
@@ -346,7 +645,36 @@ describe('settings', () => {
     expect(read).toEqual({
       settings: { schemaVersion: 1, version: 0, modelNudge: false, proseCandidates: true, llmExtraction: false },
     })
+    // An old Host does not report deployment configuration: the field is absent
+    // (neutral), never fabricated as false.
+    expect(read).not.toHaveProperty('extractionAvailable')
     expect(harness.domain.writes()).toBe(writesBefore)
+  })
+
+  it('reports the deployment extraction capability on read, and only on read', async () => {
+    const configured = await mount({ extractionAvailable: true })
+    expect(await ok<{ extractionAvailable?: boolean }>(configured, 'settings', { op: 'read' }))
+      .toMatchObject({ extractionAvailable: true })
+
+    const unconfigured = await mount({ extractionAvailable: false })
+    expect(await ok<{ extractionAvailable?: boolean }>(unconfigured, 'settings', { op: 'read' }))
+      .toMatchObject({ extractionAvailable: false })
+
+    // The write result is the durable record alone: deployment config is not a
+    // preference and never lands in the settings record.
+    const written = await ok<Record<string, unknown>>(configured, 'settings', {
+      op: 'write',
+      expectedVersion: 0,
+      patch: { modelNudge: true },
+    })
+    expect(written).not.toHaveProperty('extractionAvailable')
+    expect(written['settings']).toEqual({
+      schemaVersion: 1,
+      version: 1,
+      modelNudge: true,
+      proseCandidates: true,
+      llmExtraction: false,
+    })
   })
 
   it('writes with expectedVersion, returns the new record and reports a lost race as a conflict value', async () => {
@@ -1071,6 +1399,10 @@ describe('plugin wiring', () => {
   })
 
   it('retires legacy prose candidates and rekeys legacy suppressors before capture mounts', async () => {
+    // These rows represent a store that was live until this activation, so they
+    // are younger than the candidate-decay window: the test is about the
+    // migration semantics, not about decay (which has its own tests above).
+    const fresh = Date.now()
     const legacyCandidate = JSON.parse(JSON.stringify(makeItem({
       id: 'legacy-prose-candidate',
       kind: 'question',
@@ -1083,6 +1415,10 @@ describe('plugin wiring', () => {
       dedupeKey: 'derived|question|session-1|prose:c04dafa9ac3e093d',
       detectedBy: ['regex-gate'],
       reply: { controls: ['text'], freeText: true, requiresConfirm: true },
+      occurrences: [{ sessionId: 'session-1', seenAt: fresh }],
+      firstSeenAt: fresh,
+      lastSeenAt: fresh,
+      updatedAt: fresh,
       history: [{ at: 1, action: 'raised', detail: 'prose-gate:decision-request' }],
     })))
     const promotedRow = JSON.parse(JSON.stringify(makeItem({
@@ -1108,6 +1444,10 @@ describe('plugin wiring', () => {
       source: { sessionId: 'session-2', turn: 3 },
       dedupeKey: 'derived|question|session-2|prose:t3:abcdef123456',
       detectedBy: ['regex-gate'],
+      occurrences: [{ sessionId: 'session-2', seenAt: fresh }],
+      firstSeenAt: fresh,
+      lastSeenAt: fresh,
+      updatedAt: fresh,
       history: [{ at: 1, action: 'raised', detail: 'prose-gate:decision-request' }],
     })))
     const legacySuppressor = 'derived|question|session-1|prose:c04dafa9ac3e093d'

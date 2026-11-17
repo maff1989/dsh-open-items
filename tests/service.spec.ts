@@ -5,16 +5,29 @@ import { describe, expect, it } from 'vitest'
 
 import { Context } from '@deepseek-ai/cordis'
 
+import type { DerivedItemDraft } from '../src/host/capture-contract'
+import {
+  CANDIDATE_EXPIRED_UNREVIEWED_CODE,
+  DEFAULT_CANDIDATE_DECAY_DAYS,
+} from '../src/host/candidate-decay'
 import { OpenItemsService } from '../src/host/service'
 import { OpenItemsStore } from '../src/host/store'
 import { createFakeDomain, type FakeDomain } from './fake-domain'
 
 /** Open a store over a fake storage-domain facility mounted on a real context. */
-async function mount(options: { maxLiveItems?: number } = {}): Promise<{ ctx: Context; service: OpenItemsService; store: OpenItemsStore; domain: FakeDomain }> {
+async function mount(options: {
+  maxLiveItems?: number
+  now?: () => number
+  candidateDecayDays?: number
+} = {}): Promise<{ ctx: Context; service: OpenItemsService; store: OpenItemsStore; domain: FakeDomain }> {
   const domain = createFakeDomain()
   const ctx = new Context()
   ctx.provide('storageDomain', { open: async () => domain })
-  const store = await OpenItemsStore.open(ctx, { now: () => 5_000, ...options })
+  const store = await OpenItemsStore.open(ctx, {
+    now: options.now ?? (() => 5_000),
+    ...(options.maxLiveItems === undefined ? {} : { maxLiveItems: options.maxLiveItems }),
+    ...(options.candidateDecayDays === undefined ? {} : { candidateDecayDays: options.candidateDecayDays }),
+  })
   const service = new OpenItemsService(ctx, store)
   return { ctx, service, store, domain }
 }
@@ -228,6 +241,238 @@ describe('llmExtraction setting surface', () => {
     off()
     await service.setSettings(1, { llmExtraction: false })
     expect(seen).toEqual([true])
+    await service.close()
+  })
+})
+
+/** A mutable clock for tests that need distinct first-seen/settlement times. */
+function testClock(start = 5_000): { now: () => number; tick: (milliseconds?: number) => void } {
+  let current = start
+  return {
+    now: () => current,
+    tick: (milliseconds = 1) => {
+      current += milliseconds
+    },
+  }
+}
+
+/** Item ids of one list read, in served order. */
+function listIds(service: OpenItemsService, query: Parameters<OpenItemsService['list']>[0] = {}): string[] {
+  return service.list(query).items.map(item => item.id)
+}
+
+describe('whole-population search and explicit sort (W1)', () => {
+  it('searches title, body, session title, workspace title and quote before paging; counts stay global', async () => {
+    const clock = testClock()
+    const { service } = await mount({ now: clock.now })
+    const byTitle = (await service.create({ title: 'Title needle: rotate the keys?', sessionId: 's1' })).item
+    clock.tick()
+    const byBody = (await service.create({
+      title: 'Body item?',
+      body: 'Body needle: the deploy gate is waiting',
+      sessionId: 's1',
+    })).item
+    clock.tick()
+    const bySession = (await service.create({
+      title: 'Session item?',
+      sessionId: 's1',
+      sessionTitle: 'Session needle: staging rollout',
+    })).item
+    clock.tick()
+    const byWorkspace = (await service.create({
+      title: 'Workspace item?',
+      sessionId: 's1',
+      workspace: { workspaceId: 'w1', title: 'Workspace needle: infra' },
+    })).item
+    clock.tick()
+    const byQuote = (await service.create({
+      title: 'Quote item?',
+      quote: 'Quote needle: verbatim evidence here',
+      sessionId: 's1',
+    })).item
+
+    // The only quote match is on the last page of the shipped order, so a
+    // page-local search could never find it; the Host search must.
+    const firstPage = service.list({ limit: 1 })
+    expect(firstPage.items.map(item => item.id)).not.toContain(byQuote.id)
+    expect(firstPage.counts).toMatchObject({ needsYou: 5, candidates: 0 })
+
+    const cases: [string, string][] = [
+      ['needle: rotate', byTitle.id],
+      ['needle: the deploy gate', byBody.id],
+      ['needle: staging rollout', bySession.id],
+      ['needle: infra', byWorkspace.id],
+      ['needle: verbatim evidence', byQuote.id],
+    ]
+    for (const [text, expectedId] of cases) {
+      const snapshot = service.list({ text, limit: 1 })
+      expect(snapshot.items.map(item => item.id)).toEqual([expectedId])
+      expect(snapshot.nextCursor).toBeUndefined()
+      // Counts cover the store, not the filtered match set.
+      expect(snapshot.counts).toMatchObject({ needsYou: 5, candidates: 0, snoozed: 0, resolved: 0 })
+    }
+    expect(service.list({ text: 'NO SUCH TEXT' }).items).toEqual([])
+    // Blank/whitespace is the documented no-narrowing value.
+    expect(service.list({ text: '   ' }).items).toHaveLength(5)
+    await service.close()
+  })
+
+  it('keeps `text` distinct from the legacy resolution-inclusive `search`', async () => {
+    const { service } = await mount()
+    const { item } = await service.create({ title: 'Answer the rollout?', sessionId: 's1' })
+    await service.answer(item.id, item.version, { type: 'text', text: 'corporate registry only' })
+
+    expect(service.register({ status: 'all', text: 'corporate registry' }).total).toBe(0)
+    expect(service.register({ status: 'all', search: 'corporate registry' }).total).toBe(1)
+    await service.close()
+  })
+
+  it('implements every documented total order, ending in item id ascending', async () => {
+    const clock = testClock()
+    const { service } = await mount({ now: clock.now })
+    const first = (await service.create({ title: 'First (needs you)', severity: 1, sessionId: 's1' })).item
+    clock.tick(10)
+    const second = (await service.create({ title: 'Second', severity: 2, sessionId: 's1' })).item
+    clock.tick(10)
+    const third = (await service.create({ title: 'Third', severity: 2, sessionId: 's1' })).item
+    // Same first-seen instant as `third`: only the id tie-break can order them.
+    const twinA = (await service.create({ title: 'Twin A', severity: 2, sessionId: 's1' })).item
+    const twinB = (await service.create({ title: 'Twin B', severity: 2, sessionId: 's1' })).item
+    const lateTie = [third.id, twinA.id, twinB.id].sort()
+
+    expect(listIds(service, { sort: 'urgency' })).toEqual([first.id, second.id, ...lateTie])
+    // Absent sort keeps the shipped default (the same urgency order).
+    expect(listIds(service)).toEqual([first.id, second.id, ...lateTie])
+    expect(listIds(service, { sort: 'oldest' })).toEqual([first.id, second.id, ...lateTie])
+    expect(listIds(service, { sort: 'newest' })).toEqual([...lateTie, second.id, first.id])
+    await service.close()
+  })
+
+  it('orders the register by settlement time (default/urgency/newest descending, oldest ascending) with id ties ascending', async () => {
+    const clock = testClock()
+    const { service } = await mount({ now: clock.now })
+    /** Create, answer and acknowledge one item, all at the current clock instant. */
+    async function settle(title: string): Promise<string> {
+      const { item } = await service.create({ title, sessionId: 's1' })
+      const answered = await service.answer(item.id, item.version, { type: 'text', text: 'yes' })
+      const resolved = await service.acknowledge(answered.id, { kind: 'turn-continued' })
+      expect(resolved?.state).toBe('resolved')
+      return resolved!.id
+    }
+    const a = await settle('A?')
+    clock.tick(5)
+    const b = await settle('B?')
+    const c = await settle('C?')
+    const d = await settle('D?')
+    const tie = [b, c, d].sort()
+
+    const ids = (query: Parameters<OpenItemsService['register']>[0] = {}): string[] =>
+      service.register(query).items.map(item => item.id)
+    expect(ids()).toEqual([...tie, a])
+    expect(ids({ sort: 'urgency' })).toEqual([...tie, a])
+    expect(ids({ sort: 'newest' })).toEqual([...tie, a])
+    expect(ids({ sort: 'oldest' })).toEqual([a, ...tie])
+    await service.close()
+  })
+})
+
+describe('wake now and the candidate expiry surface (W2/W4)', () => {
+  it('passes wake-now through and reports auto-closed suggestions without fabricating a zero', async () => {
+    const { service } = await mount()
+    expect(service.candidateExpiry()).toBeUndefined()
+
+    const { item } = await service.create({ title: 'Defer me?', sessionId: 's1' })
+    const snoozed = await service.snooze(item.id, item.version, 60_000)
+    expect(snoozed.state).toBe('snoozed')
+    const woken = await service.wake(item.id, snoozed.version)
+    expect(woken).toMatchObject({ id: item.id, state: 'open' })
+    expect(woken.snoozedUntil).toBeUndefined()
+    // Idempotent: the already-open record is returned untouched.
+    expect(await service.wake(item.id, woken.version)).toEqual(woken)
+
+    const artifactId = 'prose:t7:abcdef123456'
+    const candidate: DerivedItemDraft = {
+      artifactId,
+      kind: 'question',
+      tier: 'candidate',
+      severity: 2,
+      title: 'Inferred question?',
+      body: 'Inferred from the turn.',
+      sessionId: 's1',
+      detectorCode: 'prose-gate:decision-request',
+      detectedBy: ['regex-gate'],
+      blocking: false,
+    }
+    await service.upsertDerived([candidate])
+    await service.upsertDerived([{
+      ...candidate,
+      closes: { artifactId, kind: 'detected-closed', code: 'user/message:superseded', at: 5_000 },
+    }])
+    expect(service.candidateExpiry()).toEqual({
+      closed: 1,
+      lastClosedAt: 5_000,
+      reasons: [{ code: 'user/message:superseded', count: 1 }],
+    })
+    await service.close()
+  })
+})
+
+describe('candidate decay through the sweep (R3)', () => {
+  /** Milliseconds in one day. */
+  const DAY = 24 * 60 * 60 * 1000
+  /** One open candidate draft. */
+  function decayCandidate(artifactId: string): DerivedItemDraft {
+    return {
+      artifactId,
+      kind: 'question',
+      tier: 'candidate',
+      severity: 2,
+      title: 'Unreviewed inferred question?',
+      body: 'Inferred from the turn.',
+      sessionId: 's1',
+      detectorCode: 'prose-gate:decision-request',
+      detectedBy: ['regex-gate'],
+      blocking: false,
+    }
+  }
+
+  it('closes an old candidate on service.sweep and reports it, never on a read', async () => {
+    let now = 5_000
+    const { service, store } = await mount({ now: () => now })
+    expect(service.limits.candidateDecayDays).toBe(DEFAULT_CANDIDATE_DECAY_DAYS)
+    await service.upsertDerived([decayCandidate('prose:t60:abcdef123456')])
+    const id = store.all()[0]!.id
+
+    now += DEFAULT_CANDIDATE_DECAY_DAYS * DAY
+    // A read is not a decay trigger: the sweep is the only call site.
+    expect(service.list({ status: 'all' }).items.map(item => item.id)).toContain(id)
+    expect(service.candidateExpiry()).toBeUndefined()
+
+    const sweep = await service.sweep()
+    expect(sweep.candidateDecay).toMatchObject({ eligible: 1, closed: 1 })
+    expect(service.get(id)).toMatchObject({
+      state: 'resolved',
+      resolution: { payload: { type: 'detector', code: CANDIDATE_EXPIRED_UNREVIEWED_CODE } },
+    })
+    expect(service.candidateExpiry()).toEqual({
+      closed: 1,
+      lastClosedAt: now,
+      reasons: [{ code: CANDIDATE_EXPIRED_UNREVIEWED_CODE, count: 1 }],
+    })
+    await service.close()
+  })
+
+  it('honours candidateDecayDays: 0 as the kill switch', async () => {
+    let now = 5_000
+    const { service, store } = await mount({ now: () => now, candidateDecayDays: 0 })
+    await service.upsertDerived([decayCandidate('prose:t61:abcdef123456')])
+    const id = store.all()[0]!.id
+
+    now += 60 * DAY
+    const sweep = await service.sweep()
+    expect(sweep.candidateDecay).toMatchObject({ eligible: 0, closed: 0, deferred: false })
+    expect(service.get(id)).toMatchObject({ state: 'open', tier: 'candidate' })
+    expect(service.candidateExpiry()).toBeUndefined()
     await service.close()
   })
 })

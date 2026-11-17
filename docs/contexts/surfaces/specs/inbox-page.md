@@ -3,7 +3,7 @@
 **Context(s):** Surfaces · **Date:** 2026-11-15
 
 > Intent spec. It states what the capability is for and what it must do; it does not describe
-> files, functions or snippets. The design packet and the code own mechanics.
+> files, functions or snippets. The code and the operator documents own the mechanics.
 
 ## Definitions
 
@@ -13,10 +13,10 @@ spec relies on:
 - **Page** — the Open Items view in the main content area: one page bar, one section strip, one
   shared list region and one detail region at most. The only surface showing items from more than
   one session at once.
-- **Section** — one of the four partitions of the one register: Needs you, Candidates, Snoozed,
-  Resolved. A section is a filter, not a separate store, and each **section read** carries that
-  section's lifecycle states (and, for Candidates, the candidate tier) because one section's window
-  cannot tell us another's rows.
+- **Section** — one of the page's three sections: Needs you, Review or History. Snoozed is a
+  focused filter inside Needs you, not a fourth section. A section is a filter over one register,
+  not a separate store, and each **section read** carries that section's lifecycle states (and, for
+  Review, the candidate tier) because one section's window cannot tell us another's rows.
 - **Needs you** — the published predicate: structural, `open` or `stale`, severity 1 or 2, not a
   tombstone (the record left by Delete forever, excluded from every list and count). The word always
   means this predicate, never "anything open".
@@ -26,16 +26,26 @@ spec relies on:
 - **Row / detail pane / selected** — the row is the scan projection of an item; the detail pane is
   the one place owning its context and answer form; *selected* means the detail is showing it.
   Selecting is not navigating; only "Open session" leaves the page.
-- **Grouping / workspace lens / facet / Ungrouped** — grouping arranges the list by Session
-  (default) or by Workspace (the lens). A facet is a single-select filter over a grouping dimension;
+- **Row anatomy / why** — a row carries kind, a two-line title, quiet provenance (session or
+  workspace), its urgency mark, one status chip, and **why it is where it is**: the derived ranking
+  reasons (blocking, urgent, waiting, new). The reason is data-derived; the row never invents one.
+- **Scope line** — the "showing X of Y — filtered by …" statement whenever search, workspace,
+  session or new-since narrows the list. It describes the list's window; it never restates the
+  global counts.
+- **Copy budget** — empty, loading, offline, error and filtered-empty states use at most two lines
+  plus one action; capture diagnostics sit behind a disclosure; primary copy carries no engineering
+  nouns.
+- **Grouping / workspace lens / facet / Ungrouped** — grouping arranges the list: none (the default
+  flat urgency queue), by Session or by Workspace (the lens). A facet is a single-select filter over a grouping dimension;
   the workspace facet selects All workspaces, one workspace, or **Ungrouped** — the real, recurring
   bucket for items whose session had no workspace membership when the item was raised.
 - **Workspace snapshot** — the workspace id (identity), title (display) and path (display only)
   stored on the item when raised. Ownership is workspace-id membership, never path.
 - **Global counts / new since last visit / dot** — global counts are over every stored record and do
   not change with search, narrowing, grouping or paging. *New since last visit* counts items first seen
-  at or after the last visit watermark and drives the navigation **dot** and the per-row new mark; it
-  is not a filter. The dot means "there is something new", never a number.
+  at or after the last visit watermark and drives the navigation **dot**, the per-row new mark and a
+  local view that narrows the loaded list; the view is not a wire filter and never moves the counts.
+  The dot means "there is something new", never a number.
 - **Page state** — filter, grouping, workspace/session narrowing, search, folds, selection and list
   scroll position; it survives leaving the page and coming back.
 - **Snapshot / revision / freshness / refreshing** — a snapshot is one host read carrying global
@@ -45,8 +55,10 @@ spec relies on:
   **Refreshing** is a re-read with a snapshot already on screen; the list must not blank.
 - **Paging / Load more** — reading further rows through a cursor and appending them; the counts keep
   describing the install while the list describes the loaded pages.
-- **Search / session filter / handoff** — search is a local, case-insensitive substring match over
-  title, body, session title and workspace title of the loaded section. The session filter narrows
+- **Search / session filter / handoff** — search is a case-insensitive substring match over title,
+  body, session title and workspace title. It covers the whole stored population when the Host
+  advertises the capability, otherwise only the loaded section, and the field states which. The
+  session filter narrows
   the list (set by a handoff, shown as a removable chip). A handoff is navigation into the page
   carrying a target section, item and/or session scope, and it must land on a surface that can
   contain its target.
@@ -67,7 +79,7 @@ spec relies on:
   acknowledged or failed, with a named failure reason; a row states it only when it exists. The
   immediate outcome of the write may name applied, sent or recorded; a rendering after a reload
   states only what the record proves, and where the record cannot distinguish an applied answer
-  from a recorded one it shows the neutral in-flight state, *waiting on the work*.
+  from a recorded one it shows the neutral in-flight state, *Waiting on the agent*.
 - **Wake cost** — resuming a cold session spends a turn. It applies to **every** path that would
   resume one — a message sent to the session and the settle of a continued ask — and the page states
   the cost before the click and requires explicit confirmation; a settle never suppresses the wake
@@ -77,33 +89,40 @@ spec relies on:
   has reported, whether capture mounted. An unexplained empty list is a defect.
 - **Snooze / dismiss** — the two user actions that never reach the work: snooze defers an item until
   a stated instant, dismiss records that the item is not one.
-- **In-flight band** — the top region of the Resolved section listing answers that left the user but
+- **In-flight band** — the top region of the History section listing answers that left the user but
   have no terminal acknowledgement yet. The awaiting line links to it.
 - **FYI group / awaiting line** — FYI is a collapsed group at the end of Needs you for structural
   severity-3 items: rendered so they are not lost, never counted. The awaiting line at the top of
-  Needs you reports answers waiting on the work and links to the in-flight band.
+  Needs you reports answers Waiting on the agent and links to the in-flight band.
 - **Keyboard subset** — the fixed application keys: next/previous row, select, clear, send, snooze,
-  dismiss. They never fire while typing, during IME composition, while a menu or dialog is open, or
-  after another handler consumed the key.
+  dismiss, and the shortcut sheet (`?`). They never fire while typing, during IME composition, while
+  a menu or dialog is open, or after another handler consumed the key. The hint row at the foot of
+  the list names them.
 - **Locale namespace** — the single dictionary this plugin owns: complete dictionaries per supported
   language, counted strings as singular/plural entries, and no concatenated sentences.
 
 ## Constraints
 
 - **Global counts, one Needs-you predicate.** The page head states exactly two actionable counts —
-  Needs you and Candidates — and hides a zero count rather than rendering it as zero. Every
+  Needs you and Review — and hides a zero count rather than rendering it as zero. Every
   Needs-you number (badge, navigation label, group count) comes from the one published predicate;
-  the Candidates count is its own count and is never folded into Needs you. Filters, grouping,
+  the Review count is its own count and is never folded into Needs you. Filters, grouping,
   search, session scope and paging never change the counts, and facet and group counts describe what
   they group and sum consistently with their section.
 - **Newness and count are separate signals.** The dot is "new since your last visit"; the page title
   badge is the global Needs-you count; a row's mark is "first seen at or after the last visit".
   Opening the page advances the visit marker once and freezes the row marks for that visit.
-- **Ordering is deterministic and host-owned.** Item order: severity ascending, then first-seen
-  ascending, then item id ascending. Groups: newest activity descending, Ungrouped last. Concatenated
-  pages are globally ordered.
+- **Ordering is deterministic.** The default Needs-you queue is the flat urgency order: blocking
+  items first, then severity ascending, then longest waiting, then item id. An explicit sort
+  (urgency / longest waiting / newest) replaces it, and a grouping's own order governs inside its
+  groups. Groups: newest activity descending, Ungrouped last. Concatenated pages are globally
+  ordered.
 - **Each section reads its own population.** Switching sections re-reads; until the new read lands
   the list shows loading, never the previous section's rows or its empty copy.
+- **Copy stays inside the budget.** Every empty, loading, offline, error and filtered-empty state is
+  at most two lines plus one action; diagnostics are behind a disclosure; primary copy never uses an
+  engineering noun. A state that needs more than that is describing the mechanism, not the reader's
+  next step.
 - **Loading, refreshing and failure are distinct.** No snapshot → skeleton rows inside the page
   frame. Snapshot plus a re-read in flight → the list stays, with a non-visual refreshing
   announcement. Snapshot plus a failed re-read → the last good list stays, labelled with when it was
@@ -132,11 +151,12 @@ spec relies on:
   functions of snapshot and page state.
 - **One detail at most per layout.** Wide: list plus independently scrolling detail. Medium: one
   selected row expands in place. Narrow: a pushed detail page with a back control. Re-selecting the
-  open row closes it; selecting another replaces it.
+  open row closes it; selecting another replaces it. At 320 CSS px there is no horizontal scroll and
+  no clipped control.
 - **State survives navigation.** The page unmounts when a session opens, so page state lives outside
   the page component and must return unchanged.
-- **Keyboard and accessibility.** The subset is next/previous/select/clear/send/snooze/dismiss;
-  approvals deliberately have no single-key shortcut. Rows are real buttons; option sets are radio
+- **Keyboard and accessibility.** The subset is next/previous/select/clear/send/snooze/dismiss plus
+  the shortcut sheet; approvals deliberately have no single-key shortcut. Rows are real buttons; option sets are radio
   groups; async results are announced through a live region; after a cleared item leaves the list
   focus moves to a neighbouring row, never to the body; status is never colour-only; target sizes,
   reduced motion and 200 % zoom are respected.
@@ -163,9 +183,13 @@ explicit about what it does not know.
 ## Solution
 
 An email-style inbox page in the main content area, where an item — not a thread — is the unit. It
-has four sections (Needs you, Candidates, Snoozed, Resolved), opens on Needs you grouped by the
-session that raised each item, and offers a workspace lens and workspace facet for project-shaped
-thinking. One shared list/detail region serves every section: selecting never navigates, and only
+has three sections (Needs you, Review, History), with Snoozed as a focused filter inside Needs you
+and History's Archive period for the archived retention class (2026-11-16: the four equal tabs of
+the first design were retired — Snoozed and Resolved were lifecycle states masquerading as daily
+destinations). The archived live-item state has a read-model status filter but no page control yet. It opens
+on Needs you in a **flat urgency-first queue** (blocking first, then severity, then longest wait);
+grouping by Session or Workspace is a view mode of the same page, not the default, and the
+workspace lens and facet remain for project-shaped thinking. One shared list/detail region serves every section: selecting never navigates, and only
 "Open session" leaves the page. Rows state kind, title and provenance; a candidate row shows the
 evidence it was inferred from; any row that left the open list states its delivery state. Snooze,
 dismiss and the one answer form live where the reader acts, every claim about a reply carries its
@@ -174,8 +198,8 @@ the last read time, and filters returnable exactly as left.
 
 ## User Stories
 
-1. As a user, I want a cross-session list of what is waiting on me, grouped by the conversation that
-   raised it, so that I can triage without opening every chat.
+1. As a user, I want a cross-session list of what is waiting on me, in priority order and naming the
+   conversation that raised each item, so that I can triage without opening every chat.
 2. As a user, I want the page-title count and the navigation label to state one consistent number,
    so that I can believe it.
 3. As a user, I want to group the same list by workspace, so that I can answer "what does this
@@ -198,7 +222,7 @@ the last read time, and filters returnable exactly as left.
 Per story, the scenarios that define done, written as behaviour, not code. One scenario = one
 action; several assertions about that action are fine, a second action is a second scenario.
 
-### Story 1 — a cross-session list grouped by session
+### Story 1 — a cross-session list in the flat urgency queue
 
 ```
 Given an install whose register holds
@@ -207,9 +231,9 @@ Given an install whose register holds
        item C: structural, follow-up, severity 3, open, session "Hookshot", raised 1 day ago
       and the navigation dot is showing because 3 items are new since the last visit
 When  the user opens Open items from the navigation row
-Then  the page shows Needs you selected, grouped by session
-      rows are A then B inside the "dsh-highlights" group, and C is collapsed under FYI
-      the head states exactly two actionable counts: 2 waiting (Needs you) and no Candidates badge,
+Then  the page shows Needs you selected in the default flat urgency order
+      rows are A then B in one list, each naming the session that raised it, and C is collapsed under FYI
+      the head states exactly two actionable counts: 2 waiting (Needs you) and no Review badge,
       because a zero count is hidden rather than shown as zero
       the navigation dot has cleared and the navigation label carries the same Needs-you count
 ```
@@ -217,7 +241,7 @@ Then  the page shows Needs you selected, grouped by session
 ```
 Given the page is open on Needs you with 2 waiting, and the register also holds
       item G: structural, blocker, severity 2, snoozed until two hours from now, session "dsh-highlights"
-When  the user selects Snoozed
+When  the user turns on the Snoozed filter
 Then  the list is re-read for snoozed states and shows item G with the time it wakes
       the page title's Needs-you badge still shows 2 waiting
 ```
@@ -296,7 +320,7 @@ Given candidate H: inferred decision, tier candidate, state open, session "Mock 
       quote "E — ship the dual-write path now or defer a week?", inferred at the end of turn 4,
       and no other candidate
 When  the user confirms H as "It's an item"
-Then  H leaves the Candidates list, the Candidates badge goes from 1 to 0, and H appears in Needs you
+Then  H leaves the Review list, the Review badge goes from 1 to 0, and H appears in Needs you
       as a structural item with severity 2 and blocking set
       before the confirm, H's row showed the quote and its turn, and offered only the two candidate
       controls — never an answer control
@@ -340,7 +364,7 @@ Then  the row states that it is waiting for a client and offers no normal answer
 ### Story 8 — my place comes back
 
 ```
-Given the user selected the Snoozed section, narrowed to workspace "Hookshot", scrolled the list,
+Given the user turned on the Snoozed filter, narrowed to workspace "Hookshot", scrolled the list,
       and then opened a session from the page
 When  the user returns to Open items
 Then  the same section, workspace facet and list scroll position are restored
@@ -359,9 +383,13 @@ Then  100 rows are listed with no duplicated item ids and in the same global ord
 
 ## Design Decisions
 
-- **Four sections over one register, not four lists.** Each section filters the same register and
-  reads its own population; the count predicate is the register's, so no surface can contradict
-  another, and "the number beside the title" describes the install rather than the current tab.
+- **Three sections over one register, not three lists (2026-11-16).** Needs you and Review filter
+  the same register and read their own population; History is the register view. The count predicate
+  is the register's, so no surface can contradict another, and "the number beside the title"
+  describes the install rather than the current tab. Snoozed is a filter inside Needs you and
+  History's Archive period shows the archived retention class; the archived live-item state has a
+  read-model filter but no page control yet. A section is still a lifecycle partition, never a
+  separate store.
 - **The dot means newness and the page title carries the number.** The dot answers "is there
   anything for me?" and clears on a visit; the count has one readable seat. The watermark advances
   only when the page opens, so an app left open keeps a truthful dot.
@@ -381,19 +409,76 @@ Then  100 rows are listed with no duplicated item ids and in the same global ord
 - **The page states its own limits.** Counts describe the install, the list describes loaded pages,
   and empty/loading/refreshing/offline/skew each say what they mean, with a retry where a read could
   later succeed.
+- **A failed write never removes the row (2026-11-16).** Snooze and dismiss remove a row only when
+  the write actually succeeded. A failure keeps the row, the selection and the focus, and states the
+  named reason with Retry; the list reappearing after the next read is not an acceptable substitute
+  for an honest refusal.
+- **One action, one outcome (2026-11-16).** A row, its detail and a transient notice never repeat the
+  same claim for one action. The result appears where the reader acted, a single toast covers the
+  rest of the session, and a successful answer disarms the form so a second click cannot re-answer.
+- **Deferral states its return (2026-11-16).** A snoozed row states when it wakes, the Snoozed
+  scope carries a count, and a snooze can be changed or woken immediately; the keyboard's snooze
+  action offers the horizons rather than silently choosing one. A deferral the reader cannot find
+  again is a one-way hole, not a deferral.
 - **Claims are the reply contract's words.** The page renders the published outcome and failure
   reason; it never invents a friendlier phrase. Approvals keep their required confirmation and are
-  never granted by one keystroke or click.
-- **The keyboard is a deliberate subset.** Fixed application keys cover movement, opening, clearing
-  and submitting; every dangerous decision keeps its confirmation and focused-button path, and the
-  rest of the map is a separate decision.
+  never granted by one keystroke or click. A fixed plain-language gloss may accompany a claim where
+  the internal term alone does not tell the reader what happens next; the gloss is part of the copy
+  contract and is asserted like the claim itself.
+- **The keyboard is a deliberate subset.** Fixed application keys cover movement, opening, clearing,
+  submitting and the shortcut sheet; every dangerous decision keeps its confirmation and
+  focused-button path, and the rest of the map is a separate decision.
+
+### Phase 4 triage decisions (2026-11-16)
+
+- **The default order is the answer to "what first?", not "which session?".** Needs you opens as a
+  flat queue: blocking items first, then severity, then longest wait; a row states why it is where it
+  is. Grouping by Session or Workspace, and an explicit sort (urgency / longest waiting / newest),
+  are reader choices over the same list. This supersedes the first design's session-grouped default.
+- **One filter band.** Search (with its scope stated), filters, grouping and sort sit in one band
+  above the list; the page does not scatter the same control across three regions. Whole-population
+  search is offered only when the Host advertises it — otherwise the field says it searches loaded
+  items.
+- **One closing action after a triage decision.** A successful answer, dismissal or snooze selects
+  the next item in the current order and moves focus there; the outcome is stated once (the row's
+  state plus one notice), the form disarms, and a failure keeps the row, selection and focus with
+  the reason and Retry.
+- **Bulk triage is first-class on the list it belongs to.** Needs you supports selection, select
+  visible/all, batch dismiss/snooze with per-item outcomes and one Undo; the count is announced as
+  one sentence.
+- **Newness is visible, not ambushed.** The nav dot stays the ambient signal; an in-page
+  "new since last visit" chip lists exactly the new items and clears on a visit.
+- **The reader's place survives, and a read never lies.** Section, filters, sort, grouping,
+  selection and scroll are restored; a section read shows loading rather than the previous section's
+  rows or its empty copy, and an unreachable Host keeps the last good list labelled with its time.
+
+
+### Phase 6 review and deferral decisions (2026-11-16)
+
+- **The Review queue is cheap to clear.** Suggestions from the same session, turn and detector set
+  collapse into one group row (2+ live members; singles stay individual) that expands to each member,
+  each individually correctable/promotable/suppressible. A group decision reports **per-item**
+  results — partial failure names the rows that stayed — and never claims an aggregate success.
+  Groups never form across sessions: cross-session duplicate summarisation remains a separate,
+  deferred decision.
+- **Unreviewed suggestions expire with a record.** After the configured window the Host closes a
+  suggestion as *expired — not reviewed*; Review states how many closed automatically with a bounded
+  reason disclosure and a way into History. The notice is not a toast, never counted as Needs you,
+  and is absent (not zero) when the Host has no report or nothing closed.
+- **Deferral is a promise with visible history.** Snoozed rows state when they wake, the Snoozed
+  filter carries a count, change/wake-now/Undo are available, and when the record proves repeated
+  deferrals the row says how many times it has been snoozed (never invented when the record cannot
+  prove it). Wake-on-new-evidence stays a later decision.
+- **The page owns the review/deferral counters it performs** (locally, no egress); the composition
+  root owns the deferral write counters, so a decision is counted exactly once.
 
 ### Deferred Decisions
 
-- **Kind and age filters** — the filter bar already carries search, the workspace facet, grouping
-  and the session chip; adding kind/age changes the bar, not the read contract.
-- **Additional keyboard bindings and a visible hint row** — the fixed-application-key seam and
-  locale-owned labels keep these additive.
+- **Age filtering** — the band already carries search, workspace, session, kind and severity
+  facets, grouping and sort; an age range would change the bar, not the read contract.
+- **Additional keyboard bindings** — option keys, open-session and focus-filter remain deferred; the
+  fixed-application-key seam and locale-owned labels keep them additive. The shortcut sheet and its
+  hint row are part of the current subset.
 - **A live delta or staleness channel** — freshness is pull-based; the snapshot's revision lets a
   future channel change the trigger without changing what the page renders.
 - **Per-session doorway surfaces and a workspace context-menu entry** — the page and panel are
@@ -425,7 +510,7 @@ Then  100 rows are listed with no duplicated item ids and in the same global ord
 
 - Item semantics — kinds, tier, severity, lifecycle, resolution, acknowledgement, retention — belong
   to Attention Register and Durability & Integrity.
-- The register section and its export:
+- The History section and its export:
   [resolved-register-and-export.md](resolved-register-and-export.md).
 - The in-session card and panel: [in-session-surfaces.md](in-session-surfaces.md).
 - Delivery tracks, the answer matrix and the claims they permit: published by Answering & Delivery;
@@ -437,9 +522,9 @@ Then  100 rows are listed with no duplicated item ids and in the same global ord
 
 ## Open Questions
 
-- **Should the page head also carry Snoozed and Resolved count badges?** The head states the two
-  actionable counts and the register reports its own totals; a third or fourth badge widens
-  the head. The product owner decides whether the extra glance is worth it.
+- **Should the page head also carry Snoozed and History count badges?** The head states the two
+  actionable counts and each section reports its own totals; a third or fourth badge widens the
+  head. The product owner decides whether the extra glance is worth it.
 - **Should a session group header link to the register filtered to that session?** A per-session
   decision history is designed as a link from the group header; its affordance, wording and whether
   it appears only when the group has resolved items remain open. Product owner, with the register

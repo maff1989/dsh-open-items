@@ -209,5 +209,7 @@ list; the recurring cross-context ones are:
   serves.
 - `docs/adrs/` — the cross-context decisions that shaped the boundaries (no session-log
   writes, composing published seams, detection state kept separate from the register).
-- The design packet at the repository root — implementation mechanics, measured evidence and
-  release history. The packet is the *record of how*; this map is the *statement of what*.
+- The operator documentation — [install.md](install.md), [perf.md](perf.md) and
+  [client-foundation.md](client-foundation.md) — implementation mechanics and measured evidence;
+  [VERIFY.md](../VERIFY.md) and [CHANGELOG.md](../CHANGELOG.md) are the release record. This map is
+  the *statement of what*.

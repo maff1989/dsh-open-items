@@ -294,7 +294,7 @@ for these words.
 - **New since last visit** — the count of items first seen at or after the user's last-visit
   watermark; it drives the nav dot and the register's period window, and is never a filter on
   the inbox list.
-- **In flight / waiting on the work** — an answered item awaiting acknowledgement: the user has
+- **In flight / Waiting on the agent** — an answered item awaiting acknowledgement: the user has
   done their part and the work has not yet shown that it acted. It is the register's top band
   and a different fact from "open" and from "answered".
 - **Register (noun)** — the durable memory of every item and resolution, not the page. The page
@@ -359,11 +359,12 @@ be discovered later; each is a decision this context deliberately has not made.
   — the predicate, counts, rows, ordering and the snapshot Surfaces render;
   [retention-and-caps.md](specs/retention-and-caps.md) — the time and size policy that keeps the
   register honest.
-- **The design packet** (mechanics and implementation history, repository root):
-  `DESIGN.md` §2.1–2.6 (product definition, scope, zero-item state, resolutions as records),
-  §3.5 (record vocabulary), §5.2 (badge semantics), §7.3–7.4 (retention and the register);
-  `UI.md` §4.4 (the register view); `OPEN-ITEMS.md` locked decisions OI-04, OI-05, OI-11 and
-  D11.
+- **Mechanics and evidence:** the code owns the mechanics; [inbox-read-model.md](specs/inbox-read-model.md)
+  and [item-lifecycle.md](specs/item-lifecycle.md) are the authority for the read model and the
+  lifecycle, and [inbox-page.md](../surfaces/specs/inbox-page.md) and
+  [resolved-register-and-export.md](../surfaces/specs/resolved-register-and-export.md) state what
+  the page and History render. Measured evidence is in [perf.md](../../perf.md) and the release
+  evidence in [VERIFY.md](../../../VERIFY.md).
 - **Glossary terms to read first:** item, open item, tier, severity, state, resolution, Needs
   you, acknowledgement, retention, archived retention class, prune.
 - **Map companions:** [CONTEXT_MAP.md](../../CONTEXT_MAP.md) for the boundaries and published

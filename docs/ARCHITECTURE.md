@@ -5,8 +5,8 @@
 
 This document is the architecture at the level of intent: the shape the system must have to do
 what it is for, the principles that shape it, and the obligations that keep it honest. It does
-not inventory modules — the contexts and their specs own behaviour, and the design packet at
-the repository root owns the mechanics.
+not inventory modules — the contexts and their specs own behaviour, and the code and the operator
+documents own the mechanics.
 
 ## 1. What the system is for
 

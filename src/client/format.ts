@@ -54,6 +54,7 @@ export const COUNT_KEYS = {
   navWaiting: { one: 'nav.waiting.one', other: 'nav.waiting.other' },
   needsYou: { one: 'page.count.needsYou.one', other: 'page.count.needsYou.other' },
   candidates: { one: 'page.count.candidates.one', other: 'page.count.candidates.other' },
+  snoozed: { one: 'page.count.snoozed.one', other: 'page.count.snoozed.other' },
 } satisfies Record<string, PluralKeys>
 
 /**
@@ -80,6 +81,54 @@ export function relativeLabel(t: PageTranslate, at: number, now: number): string
     case 'years':
       return t('time.years', { count: bucket.n })
   }
+}
+
+/** Elapsed copy keys without the "ago" suffix, for labels like "waiting 3m". */
+const ELAPSED_KEYS = {
+  now: 'time.now',
+  minutes: 'time.elapsed.minutes',
+  hours: 'time.elapsed.hours',
+  days: 'time.elapsed.days',
+  months: 'time.elapsed.months',
+  years: 'time.elapsed.years',
+} as const
+
+/** Remaining-till copy keys, for labels like "wakes in 2h". */
+const REMAINING_KEYS = {
+  minutes: 'time.in.minutes',
+  hours: 'time.in.hours',
+  days: 'time.in.days',
+  months: 'time.in.months',
+  years: 'time.in.years',
+} as const
+
+/**
+ * Elapsed time without the trailing "ago", for a label that already carries a
+ * verb ("waiting 3m", "已等待 3 分钟" — never "waiting 3m ago").
+ * @param t - namespace-bound translator.
+ * @param at - epoch milliseconds of the dated moment.
+ * @param now - current epoch milliseconds.
+ * @returns the elapsed phrase.
+ */
+export function elapsedLabel(t: PageTranslate, at: number, now: number): string {
+  if (!Number.isFinite(at) || at <= 0) return t('time.now')
+  const bucket = relativeTime(at, now)
+  return t(ELAPSED_KEYS[bucket.unit], { count: bucket.n })
+}
+
+/**
+ * Time remaining until a future instant, for a label like "Wakes in 2h".
+ * @param t - namespace-bound translator.
+ * @param at - epoch milliseconds of the future moment.
+ * @param now - current epoch milliseconds.
+ * @returns "in 2h", or "now" once the instant has arrived.
+ */
+export function remainingLabel(t: PageTranslate, at: number, now: number): string {
+  if (!Number.isFinite(at) || at <= 0) return t('time.now')
+  if (at <= now) return t('time.due')
+  const bucket = relativeTime(now, at)
+  if (bucket.unit === 'now') return t('time.due')
+  return t(REMAINING_KEYS[bucket.unit], { count: bucket.n })
 }
 
 /**
