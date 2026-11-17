@@ -8,8 +8,8 @@ the package cannot write `~/.dsh`, so the install step is a documented handoff
 
 ## Versioning
 
-- `package.json` `version` is the release version (semver). **Current release: `0.1.0-rc.2` (tag `v0.1.0-rc.2`, 2026-11-14)** — rc2, the conformance-and-truth release; evidence in [`VERIFY.md`](../VERIFY.md). Previous baseline: `0.1.0-rc.1` (tag `v0.1.0-rc.1`). `v0.1.0-rc.2` was re-tagged onto `main` at the owner's decision on 2026-11-14 (superseding the pre-merge rc2-line tag location); do not re-point it without a new owner decision.
-- **Remediation build (2026-11-14):** the founding-goal fix (D1–D6) is recorded under `CHANGELOG.md` `[Unreleased]` and keeps the `0.1.0-rc.2` version on `main` — tagged **v0.1.0-rc.2** (owner re-tag 2026-11-14; D6 superseded by owner decision). It ships built `lib/` to the linked profile and needs one app restart (fold-version replay + one-time team-task retirement). Future releases use the bump procedure below with a proper CHANGELOG version section; do not re-point `v0.1.0-rc.2` without an owner decision.
+- `package.json` `version` is the release version (semver). **Current release: `0.1.0-rc.3` (tag `v0.1.0-rc.3`, 2026-11-16)** — the UX-remediation release (phases 0–8); evidence in [`VERIFY.md`](../VERIFY.md) §11. Previous baselines: `0.1.0-rc.2` (tag `v0.1.0-rc.2`, 2026-11-14 owner re-tag; conformance-and-truth release) and `0.1.0-rc.1` (tag `v0.1.0-rc.1`). Do not re-point a published tag without an owner decision.
+- **UX-remediation release (`0.1.0-rc.3`, 2026-11-16):** phases 0–8 (triage page, in-session raise card and panel digest, Review/deferral, History/export, consent page) are recorded under `CHANGELOG.md` `[0.1.0-rc.3]` and evidenced in `VERIFY.md` §11. It ships built `lib/` to the linked profile and needs one app restart. The earlier founding-goal build (D1–D6) was tagged **v0.1.0-rc.2**; do not re-point it.
 - **Round-2 addendum (same unreleased build):** a durable backfill report (`meta` key `backfill`; no domain bump) and **opt-in, deployment-configured model-assisted extraction**. Extraction is **off by default**; it cannot run unless the deployment sets both `extractionProvider` and `extractionModel` **and** the user enables the Settings toggle. With either missing, nothing leaves the machine. It was **not exercised against a live provider** in this work, so do not describe it as validated end-to-end. Config keys/defaults/bounds are in [`install.md`](install.md) §1 and the plugin README config table; privacy/egress is in [consent-and-egress.md](contexts/model-contract/specs/consent-and-egress.md) and `VERIFY.md` §9.
 - `src/client/version.ts` `PLUGIN_VERSION` is stamped into deterministic export
   headers and **must equal** the package version.
@@ -84,8 +84,8 @@ Also confirm the docs still match the build:
 5. Rebuild: `node scripts/build.mjs`.
 6. Run the whole pre-release checklist above.
 7. Commit, then tag `v<x.y.z>` on the release commit (pre-release strings keep
-   the form `v0.1.0-rc.2`; the rc1 tags are `v0.1.0-rc.1` and `v0.1.0-rc.2` — do
-   not reuse or force-move a tag), no merge/rebase of in-flight branches; the
+   the form `v0.1.0-rc.3`; the tags are `v0.1.0-rc.1`, `v0.1.0-rc.2` and
+   `v0.1.0-rc.3` — do not reuse or force-move a tag), no merge/rebase of in-flight branches; the
    release is cut from `main` after the release owner merges the remaining
    packages and re-runs the checklist.
 8. Hand the install step to the user (below) and record the result.
@@ -167,7 +167,7 @@ README.md               shipped feature set and limitations
 CHANGELOG.md            this release's notes
 LICENSE                 MIT
 docs/                   install, release, perf, a11y, session-log policy, client foundation
-VERIFY.md               rc2 release evidence record (0.1.0-rc.2 gate ladder, acceptance, style, live profile)
+VERIFY.md               release evidence record (rc3 §11: remediation gate ladder; rc2 §1–§10)
 ```
 
 `tests/acceptance/last-run.json` is local output and must never ship; the

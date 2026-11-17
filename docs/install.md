@@ -1,13 +1,11 @@
 # Installing Open Items into a DSH profile
 
-This guide covers the **rc2** package, version **`0.1.0-rc.2`** (tag
-**`v0.1.0-rc.2`**, 2026-11-14), installed in the `web` profile (the `dev`
-profile carries rc1) — **plus the unreleased 2026-11-14 founding-goal
-remediation build** (version `0.1.0-rc.2` on `main`, tag `v0.1.0-rc.2` — owner
-re-tag 2026-11-14, D6 superseded; recorded under CHANGELOG `[Unreleased]`). Gates, numbers and the
-live storage-domain check are in [`../VERIFY.md`](../VERIFY.md) (§9 for the
-remediation). The previous baseline was rc1 (`v0.1.0-rc.1`; `v0.1.0-rc.2` was
-re-tagged onto `main` on 2026-11-14).
+This guide covers the **rc3** package, version **`0.1.0-rc.3`** (tag
+**`v0.1.0-rc.3`**, 2026-11-16) — the UX-remediation release — installed in the
+`web` profile (the `dev` profile carries an older line). Gates, numbers and the
+live storage-domain check are in [`../VERIFY.md`](../VERIFY.md) (§11 for the
+remediation release). Previous baselines: rc2 (`0.1.0-rc.2`, tag `v0.1.0-rc.2`,
+2026-11-14 owner re-tag) and rc1 (`v0.1.0-rc.1`).
 
 Shipped in rc2: durable store, capture folds + bounded backfill (live drive now
 root-only, workspace-stamped with a cursor-coverage watermark), the exact Fetch

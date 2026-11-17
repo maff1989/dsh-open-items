@@ -1,4 +1,8 @@
-## [Unreleased]
+## [0.1.0-rc.3] — 2026-11-16
+
+**UX-remediation release.** Phases 0–8 of the UX remediation plan ship here (triage page, in-session
+raise card and panel digest, Review/deferral, History and export, consent page). The four sections
+below are the release record; `VERIFY.md` §11 carries the release-gate evidence.
 
 ### UX remediation — Phase 8: validation, docs and release (2026-11-16)
 

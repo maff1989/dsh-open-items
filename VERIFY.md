@@ -1,4 +1,8 @@
-# VERIFY.md — release evidence record (0.1.0-rc.2 + unreleased remediation)
+# VERIFY.md — release evidence record (0.1.0-rc.3)
+
+**Current release: `0.1.0-rc.3` (tag `v0.1.0-rc.3`, 2026-11-16)**, the UX-remediation release; its
+evidence is §11. The sections below it are the earlier rc2 conformance-and-truth record (§1–§10,
+2026-11-14) and stay as written.
 
 Verification record for the rc2 release of `dsh-open-items` — the
 conformance-and-truth pass — **plus §9, the evidence for the 2026-11-14
@@ -665,12 +669,13 @@ exact assertions per step.
   different file/event totals; item counts are the claim. The numbers in §9 are
   the pre-change snapshot and must not be reused.
 
-## 11. UX-remediation release evidence — 2026-11-16 (worktree `dsh-da05293d-a08d`, unreleased)
+## 11. UX-remediation release evidence — 2026-11-16 (`main` after squash-merge, `0.1.0-rc.3`)
 
 This section records the release-gate evidence for the UX remediation (Phases 0–8 of the
-`.plans/ux-remediation` plan). The version constant deliberately stays **`0.1.0-rc.2`**: tagging and
-any version bump are owner actions (§11.9). The record below was produced from this worktree on
-**2026-11-16**, Node **v24.22.2**, Linux; the environment is otherwise the same as §1.
+`.plans/ux-remediation` plan). The version is **`0.1.0-rc.3`** (tag `v0.1.0-rc.3`), bumped on `main`
+after the remediation was squashed into one commit and fast-forwarded; the plan folder is not part of
+the shipped package. The record below was produced from the remediation worktree on **2026-11-16**,
+Node **v24.22.2**, Linux; the environment is otherwise the same as §1.
 
 ### 11.1 Command ladder (all run from the worktree)
 
@@ -773,13 +778,13 @@ run and recorded, this release is **automated-gate-clean but not usability/AT-si
 
 **Reviewer decision (2026-11-16):** the owner will run the usability study (V1) and the
 assistive-technology pass (V2) and report the results back; the dev-profile live GUI check (§11.6) is
-part of that reviewer pass. Phase 8 stays *in review* until then. The version stays unreleased
-(`0.1.0-rc.2`, `[Unreleased]`) by the same decision.
+part of that reviewer pass. Phase 8 stays *in review* until then. The release itself was cut as
+`0.1.0-rc.3` (tag `v0.1.0-rc.3`) by the owner's decision; the human gates below remain outstanding.
 
 ### 11.9 Release, rollback and what is deliberately not claimed
 
-- **Version/tag:** unchanged (`0.1.0-rc.2`, unreleased); owner decides the bump/tag. Release notes
-  are drafted in `CHANGELOG.md` under `[Unreleased]`.
+- **Version/tag:** `0.1.0-rc.3` (tag `v0.1.0-rc.3`, 2026-11-16); release notes are the
+  `[0.1.0-rc.3]` section of `CHANGELOG.md`.
 - **Rollback:** the store needs no migration (forward-compatible records); reinstalling
   `v0.1.0-rc.2` restores the previous behaviour, and a rollback build can pass flag overrides off
   (`ALL_FLAGS_OFF` semantics). The new surfaces are default-on, so rollback is an install/test-build

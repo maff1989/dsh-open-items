@@ -22,7 +22,8 @@ Environment: this workspace's Linux container, Node v24.22.2, fake in-memory
 storage domain (the real backend adds file I/O per write, not per read),
 2026-11-14. **Release state:** rc2 `0.1.0-rc.2` re-ran the guard
 (`OI_PERF=1`, PASS): **12,802 events/s**, projected **7.6 s** of fold for the
-recorded 118-session / 97,704-event corpus. The read-path per-operation table
+recorded 118-session / 97,704-event corpus. The rc3 release gate re-ran the same
+hermetic guard and it passed (no new per-operation numbers recorded). The read-path per-operation table
 below is the last recorded per-operation snapshot (rc1); the rc2 guard re-ran
 against the same budgets and passed. Full gate record: [`../VERIFY.md`](../VERIFY.md).
 
