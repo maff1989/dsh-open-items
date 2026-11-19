@@ -32,6 +32,8 @@ export type CandidateNoticeKey =
   | 'candidate.notice.conflict'
   | 'candidate.bulk.promoted.one'
   | 'candidate.bulk.promoted.other'
+  | 'candidate.bulk.suppressed.one'
+  | 'candidate.bulk.suppressed.other'
 
 /**
  * The correction the user made before confirming a candidate (contract §2.1).
@@ -113,6 +115,14 @@ export interface CandidateActions {
    * @returns the outcome; a refusal carries the row/detail message.
    */
   suppress(item: OpenItemRecord): Promise<CandidateResult>
+  /**
+   * Dismiss several candidates as not items with one inbox re-read and one
+   * notice. Refusals stay attributable to their rows; there is no suppressor
+   * undo, so the caller gates this batch behind the acknowledgement dialog.
+   * @param targets - the ticked candidates, in list order.
+   * @returns the honest counts of the batch.
+   */
+  suppressMany(targets: readonly OpenItemRecord[]): Promise<CandidateBulkResult>
 }
 
 /**
@@ -216,6 +226,29 @@ export function createCandidateActions(deps: CandidateActionsDeps): CandidateAct
       } catch (error) {
         return reportFailure(item, error)
       }
+    },
+    async suppressMany(targets) {
+      let confirmed = 0
+      const failures: CandidateBulkFailure[] = []
+      for (const item of targets) {
+        try {
+          await transport.suppress({ itemId: item.id, expectedVersion: item.version })
+          confirmed += 1
+        } catch (error) {
+          // The batch keeps going: one stale row must not block the others.
+          failures.push({ itemId: item.id, message: failureMessageOf(item, error) })
+        }
+      }
+      refresh()
+      if (confirmed > 0) {
+        notify({
+          tone: 'ok',
+          text: translate(confirmed === 1 ? 'candidate.bulk.suppressed.one' : 'candidate.bulk.suppressed.other', {
+            count: String(confirmed),
+          }),
+        })
+      }
+      return { confirmed, failed: failures.length, failures }
     },
   }
 }

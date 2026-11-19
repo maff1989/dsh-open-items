@@ -189,6 +189,7 @@ function fakeCandidates(options: {
     promote: options.promote ?? (async () => ({ ok: true } as const)),
     suppress: options.suppress ?? (async () => ({ ok: true } as const)),
     promoteMany: async targets => ({ confirmed: targets.length, failed: 0, failures: [] }),
+    suppressMany: async targets => ({ confirmed: targets.length, failed: 0, failures: [] }),
   }
 }
 
@@ -794,7 +795,7 @@ describe('handoffs', () => {
 })
 
 describe('bulk triage', () => {
-  it('selects a shift-click range and offers select-visible/all', () => {
+  it('selects a shift range and states the count before and after', () => {
     const items = [
       makeItem({ id: 'range-1', title: 'Range one', firstSeenAt: 1_000 }),
       makeItem({ id: 'range-2', title: 'Range two', firstSeenAt: 2_000 }),
@@ -804,14 +805,17 @@ describe('bulk triage', () => {
       dismiss: async item => ({ item }),
     })
 
+    // Selection is possible before any row is ticked: the toolbar states the
+    // loaded count and offers select-all from the first render.
+    expect(screen.getByText(t('bulk.selectedOf.none', { loaded: 3 }))).toBeTruthy()
+    expect(screen.getByRole('button', { name: t('bulk.selectAll', { count: 3 }) })).toBeTruthy()
+
     fireEvent.click(screen.getByRole('checkbox', { name: t('bulk.select', { title: 'Range one' }) }))
     fireEvent.click(
       screen.getByRole('checkbox', { name: t('bulk.select', { title: 'Range three' }) }),
       { shiftKey: true },
     )
-    expect(screen.getByText(t('bulk.selected.other', { count: 3 }))).toBeTruthy()
-    expect(screen.getByRole('button', { name: t('bulk.selectAll') })).toBeTruthy()
-    expect(screen.getByRole('button', { name: t('bulk.selectVisible') })).toBeTruthy()
+    expect(screen.getByText(t('bulk.selectedOf', { selected: 3, loaded: 3 }))).toBeTruthy()
   })
 
   it('snoozes the selection with one shared horizon and reports the batch', async () => {
@@ -851,7 +855,7 @@ describe('bulk triage', () => {
 
     fireEvent.click(screen.getByRole('checkbox', { name: t('bulk.select', { title: 'Bulk one' }) }))
     fireEvent.click(screen.getByRole('checkbox', { name: t('bulk.select', { title: 'Bulk two' }) }))
-    expect(screen.getByText(t('bulk.selected.other', { count: 2 }))).toBeTruthy()
+    expect(screen.getByText(t('bulk.selectedOf', { selected: 2, loaded: 2 }))).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: t('contract.action.batchDismiss') }))
 
     const partial = t('bulk.result.partial', { done: 1, total: 2, failed: 1 })
@@ -866,13 +870,116 @@ describe('bulk triage', () => {
     }))).toBeTruthy()
     // The failure is named per item, and only the failed row stays ticked.
     await waitFor(() => {
-      expect(screen.getByText(t('bulk.selected.one', { count: 1 }))).toBeTruthy()
+      expect(screen.getByText(t('bulk.selectedOf', { selected: 1, loaded: 2 }))).toBeTruthy()
     })
     expect(answerNotices.getSnapshot()?.text).toBe(partial)
 
     fireEvent.click(screen.getByRole('button', { name: t('inbox.undo') }))
     await waitFor(() => {
       expect(undo).toHaveBeenCalledTimes(1)
+    })
+  })
+})
+
+describe('review batch decisions', () => {
+  /** Candidate seams whose batch writes are spied. */
+  function reviewBatch(): {
+    readonly promoteMany: ReturnType<typeof vi.fn<CandidateActions['promoteMany']>>
+    readonly suppressMany: ReturnType<typeof vi.fn<CandidateActions['suppressMany']>>
+    readonly candidates: CandidateActions
+  } {
+    const promoteMany = vi.fn<CandidateActions['promoteMany']>(
+      async targets => ({ confirmed: targets.length, failed: 0, failures: [] }),
+    )
+    const suppressMany = vi.fn<CandidateActions['suppressMany']>(
+      async targets => ({ confirmed: targets.length, failed: 0, failures: [] }),
+    )
+    return { promoteMany, suppressMany, candidates: { ...fakeCandidates(), promoteMany, suppressMany } }
+  }
+
+  /** Two suggestions in one Review section. */
+  function twoSuggestions(): OpenItemRecord[] {
+    return [
+      candidateItem({ id: 'c1', title: 'First suggestion', firstSeenAt: 1_000 }),
+      candidateItem({ id: 'c2', title: 'Second suggestion', firstSeenAt: 2_000 }),
+    ]
+  }
+
+  /** Tick both suggestions through the always-visible row checkboxes. */
+  function tickBoth(): void {
+    for (const title of ['First suggestion', 'Second suggestion']) {
+      fireEvent.click(screen.getByRole('checkbox', { name: t('bulk.select', { title }) }))
+    }
+  }
+
+  it('selects suggestions from the rows and confirms the batch after reviewing kinds', async () => {
+    const { promoteMany, candidates } = reviewBatch()
+    renderPage(
+      new FakeInbox(readyState(makeSnapshot(twoSuggestions()))),
+      createPageStore({ tab: 'candidates' }),
+      { candidates },
+    )
+    expect(screen.getByText(t('bulk.selectedOf.none', { loaded: 2 }))).toBeTruthy()
+    tickBoth()
+    expect(screen.getByText(t('bulk.selectedOf', { selected: 2, loaded: 2 }))).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', {
+      name: t('candidate.bulk.confirm.other', { count: 2 }),
+    }))
+    const sheet = screen.getByRole('dialog', { name: t('candidate.bulk.review.title') })
+    fireEvent.click(within(sheet).getByRole('button', {
+      name: t('candidate.kind.choose', { title: 'First suggestion' }),
+    }))
+    fireEvent.click(screen.getByRole('menuitem', { name: t('kind.task') }))
+    fireEvent.click(within(sheet).getByRole('button', {
+      name: t('candidate.bulk.confirm.other', { count: 2 }),
+    }))
+
+    await waitFor(() => {
+      expect(promoteMany).toHaveBeenCalledTimes(1)
+    })
+    const targets = promoteMany.mock.calls[0]?.[0] ?? []
+    expect(targets).toHaveLength(2)
+    expect(targets.find(target => target.item.id === 'c1')?.patch?.kind).toBe('task')
+    // The result is stated once in the seat and once in the live region.
+    expect(screen.getAllByText(t('candidate.bulk.promoted.other', { count: 2 })).length).toBeGreaterThan(0)
+  })
+
+  it('requires the acknowledgement before batch-refusing suggestions', async () => {
+    const { suppressMany, candidates } = reviewBatch()
+    renderPage(
+      new FakeInbox(readyState(makeSnapshot(twoSuggestions()))),
+      createPageStore({ tab: 'candidates' }),
+      { candidates },
+    )
+    tickBoth()
+    const bar = screen.getByRole('group', { name: t('bulk.aria') })
+    fireEvent.click(within(bar).getByRole('button', { name: t('candidate.action.suppress') }))
+
+    const dialog = screen.getByRole('dialog', {
+      name: t('candidate.bulk.suppress.title', { count: 2 }),
+    })
+    const confirm = within(dialog).getByRole('button', { name: t('candidate.action.suppress') })
+    expect(confirm).toHaveProperty('disabled', true)
+    fireEvent.click(within(dialog).getByRole('checkbox'))
+    fireEvent.click(confirm)
+
+    await waitFor(() => {
+      expect(suppressMany).toHaveBeenCalledTimes(1)
+    })
+    expect(screen.getAllByText(t('candidate.bulk.suppressed.other', { count: 2 })).length).toBeGreaterThan(0)
+  })
+
+  it('announces the selection the section change clears', async () => {
+    renderPage(
+      new FakeInbox(readyState(makeSnapshot([makeItem({ id: 'cleared', title: 'Cleared one' })]))),
+      createPageStore(),
+      { dismiss: async item => ({ item }) },
+    )
+    fireEvent.click(screen.getByRole('checkbox', { name: t('bulk.select', { title: 'Cleared one' }) }))
+    fireEvent.click(sectionTab(t('contract.section.review')))
+    await waitFor(() => {
+      expect(screen.getByText(t('bulk.sectionCleared.one', { count: 1 }))).toBeTruthy()
     })
   })
 })

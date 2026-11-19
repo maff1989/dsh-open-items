@@ -18,16 +18,6 @@
 export { DETAIL_COMPONENT_STYLES } from './detail-styles'
 export { QUEUE_COMPONENT_STYLES } from './queue-styles'
 
-// Foundations ----------------------------------------------------------------
-export {
-  FIXTURE_NOW,
-  RENDER_FIXTURES,
-  fixtureId,
-  fixtureOf,
-  makeItem,
-  queueFixture,
-} from './fixtures'
-export type { FixtureKey, RenderFixture } from './fixtures'
 export { focusElement, focusIfRequested, nextRowId, restoreFocus } from './focus'
 export type { FocusRow, FocusTarget } from './focus'
 export { createQueueKeyboard, queueKeyActionOf, queueKeycaps } from './keyboard'
@@ -57,9 +47,13 @@ export type { ReviewRowProps } from './ReviewRow'
 export { AnswerForm } from './AnswerForm'
 export type { AnswerApprovalContext, AnswerFormProps } from './AnswerForm'
 export { BulkBar } from './BulkBar'
-export type { BulkBarCopy, BulkBarProps } from './BulkBar'
+export type { BulkBarProps } from './BulkBar'
 export { CandidateDecision } from './CandidateDecision'
 export type { CandidateDecisionProps } from './CandidateDecision'
+export { ReviewBatchSheet } from './ReviewBatchSheet'
+export type { ReviewBatchSheetProps } from './ReviewBatchSheet'
+export { SelectionToolbar } from './SelectionToolbar'
+export type { SelectionToolbarProps } from './SelectionToolbar'
 export { ItemDetail, DETAIL_WHY_KEY } from './ItemDetail'
 export type { ItemDetailProps } from './ItemDetail'
 export { OutcomeNotice } from './OutcomeNotice'

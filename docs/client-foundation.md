@@ -12,8 +12,8 @@ and the remaining deferred items. The dated phase records below are history;
 
 | Surface | Registration | State |
 |---|---|---|
-| Global **Open items** page | root `main` keyed slot, key `open-items` | the section strip (each section's actionable count on its tab), the flat urgency-first Needs-you queue, Review (suggestions), History (two-half journal, Waiting-on-the-agent band, archive period, export dialog), Snoozed filter, new-since chip, one filter band, grouping, bulk bar, shortcut sheet and detail pane; page state survives navigation |
-| Left-nav row | `sidebar.panellist`, id `open-items`, order `30` | dot-only new indicator; the count lives in the page title |
+| Global **Open items** page | root `main` keyed slot, key `open-items` | the section strip (each section's actionable count on its tab), the flat urgency-first Needs-you queue, Review (suggestions with a labelled decision pane), History (two-half journal, Waiting-on-the-agent band, archive period, export dialog), Snoozed filter, new-since chip, one filter band, grouping, selection toolbar with section-aware bulk verbs (dismiss/snooze with Undo; reviewed batch confirm and acknowledgement-gated batch refusal), shortcut sheet and detail pane; page state survives navigation |
+| Left-nav row | `sidebar.panellist`, id `open-items`, order `30` | dot-only new indicator; the counts live on the page's section strip |
 | In-session raise card | `conversation.chat.turnTail` (session-scoped Turn tail) | one decision at a time with a pager and a receipt; the live seat for a Turn's plugin-owned items |
 | In-session tool-row card | `tool.call.toolview` keyed `open_items` | durable replay/pointer (receipt for a settled record, pointer for an open one); live fallback only where the host publishes no turn-tail seat |
 | Per-session right-panel digest | right-panel tab registration + keyed body | this-chat and cross-session totals, Needs-you and Waiting-on-the-agent bands, Review hand-off, collapsed History-here disclosure, session-scoped page doorway; no filter row |

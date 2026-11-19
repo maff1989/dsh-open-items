@@ -160,8 +160,10 @@ The lifecycle makes the tier safe:
   turns close first; the batch that just arrived is never a casualty of its own arrival.
 
 The plan aggregate is the second inferred family: when a session ends a turn with plan items
-unfinished, it carries **one** candidate per session ("Plan left unfinished (N items)", kind
-follow-up, severity 3) rather than one row per item — the plan is the unit of intent. It closes
+unfinished, it carries **one** candidate per session (title "Plan left unfinished", kind
+follow-up, severity 3) rather than one row per item — the plan is the unit of intent. The title is
+a stable phrase, never a count: an open aggregate is not re-raised, so a baked-in number would
+freeze while the plan keeps moving; the body's labels and the section counts state what remains. It closes
 only when a later plan write has nothing pending; a user message does not close it, because a plan
 may legitimately span turns.
 
@@ -286,7 +288,7 @@ Then  it resolves as dismissed with the user as the actor, an exact-key suppress
 Given a session's last todo write lists three unfinished plan items and its turn ends
 When  the turn's turn/end is folded
 Then  one candidate is raised, kind follow-up, severity 3, blocking false, titled
-  "Plan left unfinished (3 items)", listing at most three labels in its body
+  "Plan left unfinished", listing at most three labels in its body
 ```
 
 ```

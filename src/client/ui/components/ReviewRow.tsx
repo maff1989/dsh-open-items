@@ -65,6 +65,8 @@ export interface ReviewRowProps {
   readonly unavailable?: boolean
   /** Optional Session-title resolver from the client catalogue. */
   readonly sessionTitle?: SessionTitleResolver
+  /** Root element: `li` in a list (default), `div` when the page's row owns the item. */
+  readonly root?: 'li' | 'div'
 }
 
 /**
@@ -89,17 +91,13 @@ export function ReviewRow(props: ReviewRowProps): ReactNode {
     expandableId,
     isNew,
     sessionTitle,
+    root = 'li',
   } = props
   const displayTitle = toPlainText(item.title)
   const quote = distinctQuoteOf(item)
   const busy = pending || unavailable
-  return (
-    <li
-      className="dsh-oi-qreview"
-      role="listitem"
-      data-item-id={item.id}
-      data-selected={selected ? 'true' : 'false'}
-    >
+  const content = (
+    <>
       <QueueRow
         root="div"
         variant="review"
@@ -170,6 +168,13 @@ export function ReviewRow(props: ReviewRowProps): ReactNode {
           )}
         </p>
       )}
-    </li>
+    </>
   )
+  const shared = {
+    className: 'dsh-oi-qreview',
+    'data-item-id': item.id,
+    'data-selected': selected ? 'true' : 'false',
+  } as const
+  if (root === 'div') return <div {...shared}>{content}</div>
+  return <li {...shared} role="listitem">{content}</li>
 }

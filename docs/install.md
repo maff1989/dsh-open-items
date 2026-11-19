@@ -310,7 +310,8 @@ milestone.
     an item** promotes it to Needs you, **Not an item** suppresses the dedupe key
     so it is not re-raised. A session that ended with pending `todo_write` items
     shows one "Plan left unfinished" suggestion whose body lists the pending plan
-    items.13. **Model-assisted extraction (round 2).** Settings → **Open items capture**
+    items.
+13. **Model-assisted extraction (round 2).** Settings → **Open items capture**
     shows a third row, **Use a model to improve suggestions**, **off** by
     default. With no `extractionProvider`/`extractionModel` configured the row
     says "Not configured by this deployment" and has no effect; with them

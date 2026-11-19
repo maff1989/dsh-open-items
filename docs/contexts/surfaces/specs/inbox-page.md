@@ -452,9 +452,14 @@ Then  100 rows are listed with no duplicated item ids and in the same global ord
   the next item in the current order and moves focus there; the outcome is stated once (the row's
   state plus one notice), the form disarms, and a failure keeps the row, selection and focus with
   the reason and Retry.
-- **Bulk triage is first-class on the list it belongs to.** Needs you supports selection, select
-  visible/all, batch dismiss/snooze with per-item outcomes and one Undo; the count is announced as
-  one sentence.
+- **Bulk triage is first-class on the list it belongs to.** Selection is an always-visible entry
+  point above the list (select all loaded / select visible) with a per-row checkbox gutter, in Needs
+  you and in Review; the selection lives in page state, survives navigation, and every clear is
+  announced. Needs you supports batch dismiss/snooze with per-item outcomes and one Undo. Review
+  supports batch confirm through a reviewed sheet that shows every row's inferred kind before the
+  write, and batch refusal behind the count-bearing acknowledgement gate; neither Review batch offers
+  Undo, and each says so. History has no row selection: its export is filter-scoped, and its only
+  batch-shaped write would be delete-forever.
 - **Newness is visible, not ambushed.** The nav dot stays the ambient signal; an in-page
   "new since last visit" chip lists exactly the new items and clears on a visit.
 - **The reader's place survives, and a read never lies.** Section, filters, sort, grouping,

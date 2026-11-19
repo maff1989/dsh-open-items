@@ -54,17 +54,21 @@ import {
   QueueHeader,
   QueueRow,
   ReviewRow,
+  SelectionToolbar,
   ShortcutSheet,
   SnoozeMenu,
   StatePanel,
+  type FilterBarValue,
+  type FilterOption,
+} from '../../src/client/ui/components/index'
+import {
+  FIXTURE_NOW,
   fixtureId,
   fixtureOf,
   makeItem,
   queueFixture,
-  type FilterBarValue,
-  type FilterOption,
   type FixtureKey,
-} from '../../src/client/ui/components/index'
+} from '../../src/client/ui/components/fixtures'
 import {
   PAGE_STYLES,
   REGISTER_STYLES,
@@ -866,39 +870,81 @@ function BulkScenario(): ReactNode {
     <div className="pv-root" data-scenario="bulk">
       <div className="pv-bar"><span>Bulk selection bar</span></div>
       <div className="pv-stack">
-        <Card label="selected">
+        <Card label="selected — Needs you verbs">
+          <SelectionToolbar
+            t={t}
+            selected={3}
+            loaded={15}
+            visible={12}
+            onSelectAll={noop}
+            onSelectVisible={noop}
+            onClear={noop}
+          />
           <BulkBar
             t={t}
-            copy={{
-              label: 'Selection',
-              count: '3 items selected',
-              selectVisible: 'Select visible',
-              selectAll: 'Select all 15',
-            }}
-            onSelectVisible={noop}
-            onSelectAll={noop}
+            label="Selection"
             onClear={noop}
-            onDismiss={noop}
-            onSnooze={noop}
+            verbs={(
+              <>
+                <Button size="sm" variant="outline" onClick={noop}>Dismiss selected</Button>
+                <Button size="sm" variant="outline" onClick={noop}>Snooze selected</Button>
+              </>
+            )}
+          />
+        </Card>
+        <Card label="selected — Review verbs">
+          <SelectionToolbar
+            t={t}
+            selected={2}
+            loaded={5}
+            visible={5}
+            onSelectAll={noop}
+            onSelectVisible={noop}
+            onClear={noop}
+          />
+          <BulkBar
+            t={t}
+            label="Selection"
+            onClear={noop}
+            verbs={(
+              <>
+                <Button size="sm" variant="primary" onClick={noop}>Confirm 2 as items</Button>
+                <Button size="sm" variant="outline" onClick={noop}>Not an item</Button>
+              </>
+            )}
           />
         </Card>
         <Card label="pending">
+          <SelectionToolbar
+            t={t}
+            selected={3}
+            loaded={15}
+            visible={12}
+            pending
+            onSelectAll={noop}
+            onSelectVisible={noop}
+            onClear={noop}
+          />
           <BulkBar
             t={t}
+            label="Selection"
             pending
-            copy={{ label: 'Selection', count: '3 items selected' }}
             onClear={noop}
-            onDismiss={noop}
-            onSnooze={noop}
+            verbs={(
+              <>
+                <Button size="sm" variant="outline" disabled onClick={noop}>Dismiss selected</Button>
+                <Button size="sm" variant="outline" disabled onClick={noop}>Snooze selected</Button>
+              </>
+            )}
           />
         </Card>
         <Card label="with undo">
           <BulkBar
             t={t}
-            copy={{ label: 'Selection', count: '1 item selected' }}
+            label="Selection"
             onClear={noop}
-            onDismiss={noop}
             onUndo={noop}
+            verbs={<Button size="sm" variant="outline" onClick={noop}>Dismiss selected</Button>}
           />
         </Card>
       </div>
@@ -1051,6 +1097,23 @@ const PAGE_REVIEW_ITEMS: readonly OpenItemRecord[] = [
     lastSeenAt: NOW - 3 * 60 * 60_000,
     updatedAt: NOW - 3 * 60 * 60_000,
     dedupeKey: 'preview|review|palette-aliases',
+  }),
+  makeItem({
+    id: fixtureId(406),
+    tier: 'candidate',
+    kind: 'follow-up',
+    severity: 3,
+    title: 'Plan left unfinished',
+    body: '• Wire the rescan interval\n• Update the CHANGELOG\n\nThe session ended with plan items not completed.',
+    quote: 'Wire the rescan interval',
+    source: { sessionId: 'session-fixture-a11y', sessionTitle: 'Accessibility pass', turn: 2 },
+    reply: { controls: ['text'], freeText: true, requiresConfirm: false },
+    detectedBy: ['log-fold'],
+    history: [{ at: NOW - 4 * 60 * 60_000, action: 'raised', detail: 'todo/write:unfinished-plan' }],
+    firstSeenAt: NOW - 4 * 60 * 60_000,
+    lastSeenAt: NOW - 2 * 60 * 60_000,
+    updatedAt: NOW - 2 * 60 * 60_000,
+    dedupeKey: 'preview|review|plan',
   }),
   makeItem({
     id: fixtureId(405),
@@ -1253,13 +1316,14 @@ const PREVIEW_CANDIDATES: CandidateActions = {
  * @returns props of the real page.
  */
 function createPageProps(
-  mode: 'default' | 'grouped' | 'empty' | 'review' | 'review-expanded' | 'review-selected' | 'review-plan',
+  mode: 'default' | 'grouped' | 'empty' | 'review' | 'review-expanded' | 'review-selected' | 'review-plan' | 'review-bulk',
 ): InboxPageProps {
   const empty = mode === 'empty'
   const review = mode === 'review'
     || mode === 'review-expanded'
     || mode === 'review-selected'
     || mode === 'review-plan'
+    || mode === 'review-bulk'
   const snapshot = empty
     ? EMPTY_PAGE_SNAPSHOT
     : review
@@ -1309,6 +1373,7 @@ function createPageProps(
   // and one plan aggregate (whose body repeats its quote as the first item).
   if (mode === 'review-selected') page.actions.select(fixtureId(404))
   if (mode === 'review-plan') page.actions.select(fixtureId(406))
+  if (mode === 'review-bulk') page.actions.selectMany([fixtureId(404), fixtureId(405)])
   const sessionTitles = new Map(snapshot.sessions.map(row => [row.sessionId, row.title]))
   const injected: InboxPageInjected = {
     hooks: { snap: source },
@@ -1338,6 +1403,7 @@ const REVIEW_PAGE_PROPS = createPageProps('review')
 const REVIEW_EXPANDED_PAGE_PROPS = createPageProps('review-expanded')
 const REVIEW_SELECTED_PAGE_PROPS = createPageProps('review-selected')
 const REVIEW_PLAN_PAGE_PROPS = createPageProps('review-plan')
+const REVIEW_BULK_PAGE_PROPS = createPageProps('review-bulk')
 
 /**
  * `page`: the real Phase 4 page over the fake app face, inside the same harness
@@ -1360,7 +1426,9 @@ function PageScenario({ state }: { readonly state: string | undefined }): ReactN
             ? 'review-selected'
             : state === 'review-plan'
               ? 'review-plan'
-              : 'default'
+              : state === 'review-bulk'
+                ? 'review-bulk'
+                : 'default'
   const props = variant === 'empty'
     ? EMPTY_PAGE_PROPS
     : variant === 'grouped'
@@ -1373,7 +1441,9 @@ function PageScenario({ state }: { readonly state: string | undefined }): ReactN
             ? REVIEW_SELECTED_PAGE_PROPS
             : variant === 'review-plan'
               ? REVIEW_PLAN_PAGE_PROPS
-              : PAGE_PROPS
+              : variant === 'review-bulk'
+                ? REVIEW_BULK_PAGE_PROPS
+                : PAGE_PROPS
   // R3's reason breakdown is a reader disclosure (closed by first render), and
   // the page owns that local state with no injected seam. The collapsed shot
   // opens it exactly as a click would, so the capture shows why the Host closed

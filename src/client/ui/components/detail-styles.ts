@@ -501,24 +501,6 @@ export const DETAIL_COMPONENT_STYLES = `
 .dsh-oi-ux-bulk[data-pending="true"] {
   opacity: 0.72;
 }
-.dsh-oi-ux-bulkCount {
-  color: var(--dsw-alias-label-secondary);
-  font: var(--dsw-font-xxs-12);
-  font-weight: 500;
-  margin-inline-end: auto;
-}
-.dsh-oi-ux-bulkSelect {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.dsh-oi-ux-bulkActions {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
 .dsh-oi-ux-bulkActions {
   align-items: center;
   display: flex;
@@ -526,6 +508,48 @@ export const DETAIL_COMPONENT_STYLES = `
   gap: 8px;
 }
 /* The always-visible selection entry point above a bulk-capable list. */
+.dsh-oi-ux-selection {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 2px 6px;
+}
+.dsh-oi-ux-selectionCount {
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+  font-weight: 500;
+}
+.dsh-oi-ux-selectionActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+/* The Review batch-confirm sheet's rows. */
+.dsh-oi-ux-batchList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}
+.dsh-oi-ux-batchRow {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+}
+.dsh-oi-ux-batchTitle {
+  color: var(--dsw-alias-label-primary);
+  flex: 1 1 auto;
+  font: var(--dsw-font-xs-13);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .dsh-oi-ux-sheet {
   min-width: 0;
   outline: none;

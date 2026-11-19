@@ -15,6 +15,18 @@
  */
 
 /** Token-only stylesheet of the Phase 4 page shell. */
+/*
+ * Design notes, kept beside the sheet but out of the injected CSS string so
+ * the shipped bundle carries no prose comments:
+ *
+ * The section strip: the page's navigation, under the page bar. Its width is the list column's, so the strip reads as the switch for the list below it; the strip itself scrolls nothing and wraps no control.
+ * Chips that narrow the list (Snoozed, session scope, new-since) sit together in the one filter band's first row.
+ * Visually hidden, still announced: a re-read is a live-region fact, never a line of chrome that changes on every poll.
+ * The shipped Checkbox renders its accessible label as text content. The wrapper keeps that label for assistive tech but collapses its text box: without this the long "Select …" sentence reserves its full width and crushes the row body (measured rowBody 0px at 1080px).
+ * The primitive label owns its own font size, so the collapse must target it: the accessible name stays in the DOM (not display:none) but occupies no visual space and cannot wrap into a tall invisible block.
+ * Phase 6: review sibling groups, the decay notice and the snooze hint.
+ * RTL: the chevron sits at the start edge, so collapsed points to the start (mirrored right-chevron) and expanded still points down.
+ */
 export const PAGE_V2_STYLES = `
 .dsh-oi-v2page {
   box-sizing: border-box;
@@ -30,6 +42,7 @@ export const PAGE_V2_STYLES = `
   padding: calc(var(--dsh-frame-top-clearance, 0px) + 20px) clamp(16px, 3vw, 32px) 0;
   width: 100%;
 }
+
 .dsh-oi-v2sectionStrip {
   margin-block-start: 2px;
   max-width: 520px;
@@ -45,6 +58,7 @@ export const PAGE_V2_STYLES = `
   font: var(--dsw-font-xxs-12);
   margin: 0;
 }
+
 .dsh-oi-v2scopeChips {
   align-items: center;
   display: flex;
@@ -55,6 +69,7 @@ export const PAGE_V2_STYLES = `
 .dsh-oi-v2chip {
   flex: none;
 }
+
 .dsh-oi-v2srOnly {
   border: 0;
   clip: rect(0 0 0 0);
@@ -154,22 +169,15 @@ export const PAGE_V2_STYLES = `
 }
 .dsh-oi-v2rowCheck {
   align-items: center;
+  align-self: stretch;
   display: flex;
   flex: none;
-  /* The shipped Checkbox renders its accessible label as text content. The
-     wrapper keeps that label for assistive tech but collapses its text box:
-     without this the long "Select …" sentence reserves its full width and
-     crushes the row body (measured rowBody 0px at 1080px). */
   gap: 0;
-  max-width: 20px;
-  opacity: 0;
+  justify-content: center;
+  min-inline-size: 24px;
   overflow: hidden;
-  padding-block-start: 12px;
-  transition: opacity 120ms ease;
 }
-/* The primitive label owns its own font size, so the collapse must target it:
-   the accessible name stays in the DOM (not display:none) but occupies no
-   visual space and cannot wrap into a tall invisible block. */
+
 .dsh-oi-v2rowCheck > label {
   font-size: 0;
   line-height: 0;
@@ -178,15 +186,6 @@ export const PAGE_V2_STYLES = `
 .dsh-oi-v2rowCheck > label span {
   font-size: 0;
   line-height: 0;
-}
-.dsh-oi-v2row[data-checked='true'] .dsh-oi-v2rowCheck,
-.dsh-oi-v2row:focus-within .dsh-oi-v2rowCheck {
-  opacity: 1;
-}
-@media (hover: hover) {
-  .dsh-oi-v2row:hover .dsh-oi-v2rowCheck {
-    opacity: 1;
-  }
 }
 .dsh-oi-v2rowBody > .dsh-oi-qrow {
   min-width: 0;
@@ -310,9 +309,6 @@ export const PAGE_V2_STYLES = `
   }
 }
 @container dsh-oi-v2page (max-width: 640px) {
-  .dsh-oi-v2rowCheck {
-    opacity: 1;
-  }
 }
 @container dsh-oi-v2page (max-width: 420px) {
   .dsh-oi-v2tabCount {
@@ -323,11 +319,8 @@ export const PAGE_V2_STYLES = `
   .dsh-oi-v2reviewGroupToggle > svg {
     transition: none;
   }
-  .dsh-oi-v2rowCheck {
-    transition: none;
-  }
 }
-/* Phase 6: review sibling groups, the decay notice and the snooze hint. */
+
 .dsh-oi-v2reviewGroup {
   border: 0.5px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-lg);
@@ -346,8 +339,7 @@ export const PAGE_V2_STYLES = `
 .dsh-oi-v2reviewGroupToggle[aria-expanded='true'] > svg {
   transform: rotate(90deg);
 }
-/* RTL: the chevron sits at the start edge, so collapsed points to the start
-   (mirrored right-chevron) and expanded still points down. */
+
 [dir='rtl'] .dsh-oi-v2reviewGroupToggle > svg {
   transform: scaleX(-1);
 }

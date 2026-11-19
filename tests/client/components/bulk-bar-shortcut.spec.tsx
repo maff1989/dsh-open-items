@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 /**
- * BulkBar and ShortcutSheet: the atomic selection count and the keyboard map.
+ * BulkBar, SelectionToolbar and ShortcutSheet.
  *
- * BulkBar announces the selection once, as one atomic sentence, and its batch
- * commands keep their contract labels; pending disables the commands instead of
- * changing the count. ShortcutSheet renders the Phase 0 keyboard map from the
- * copy contract, closes on Escape and hands focus and trapping to the shipped
- * `Modal` (asserted through the autofocus seam it consumes).
+ * BulkBar carries the section's batch verbs, the one Undo and Clear, and keeps
+ * them visible but disabled while a batch runs. SelectionToolbar is the
+ * always-mounted selection entry point: it states the selected/loaded count in
+ * one live region and offers select-all/select-visible/clear. ShortcutSheet
+ * renders the Phase 0 keyboard map from the copy contract.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -16,99 +16,91 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { t } from './test-translate'
 import { keyboardText, keycapsOf } from '../../../src/client/data/copy-contract'
 import { BulkBar, type BulkBarProps } from '../../../src/client/ui/components/BulkBar'
+import { SelectionToolbar } from '../../../src/client/ui/components/SelectionToolbar'
 import { SHORTCUT_SHEET_ACTIONS, ShortcutSheet } from '../../../src/client/ui/components/ShortcutSheet'
 
 afterEach(cleanup)
 
-/** Substitute `{name}` placeholders the way the locale runtime does. */
-
-/** Copy slots the dictionary does not bind yet (reported copy gap). */
-const COPY = {
-  label: 'Bulk actions',
-  count: '2 selected',
-  selectVisible: 'Select visible',
-  selectAll: 'Select all',
-} as const
+/** The accessible group name every bar uses. */
+const LABEL = t('bulk.aria')
 
 /** The callbacks one rendered bar reports through. */
 interface BarSpies {
-  readonly onSelectVisible: ReturnType<typeof vi.fn>
-  readonly onSelectAll: ReturnType<typeof vi.fn>
   readonly onClear: ReturnType<typeof vi.fn>
-  readonly onDismiss: ReturnType<typeof vi.fn>
-  readonly onSnooze: ReturnType<typeof vi.fn>
   readonly onUndo: ReturnType<typeof vi.fn>
 }
 
-/** Render the bar with every callback spied. */
+/** Render the bar with Clear and Undo spied. */
 function renderBar(overrides: Partial<BulkBarProps> = {}): BarSpies {
-  const spies: BarSpies = {
-    onSelectVisible: vi.fn(),
-    onSelectAll: vi.fn(),
-    onClear: vi.fn(),
-    onDismiss: vi.fn(),
-    onSnooze: vi.fn(),
-    onUndo: vi.fn(),
-  }
-  const props: BulkBarProps = { t, copy: COPY, ...spies, ...overrides }
+  const spies: BarSpies = { onClear: vi.fn(), onUndo: vi.fn() }
+  const props: BulkBarProps = { t, label: LABEL, ...spies, ...overrides }
   render(<BulkBar {...props} />)
   return spies
 }
 
-describe('bulk bar: atomic selection count', () => {
-  it('announces the selection as one polite, atomic sentence', () => {
-    renderBar()
-    const group = screen.getByRole('group', { name: COPY.label })
-    const statuses = group.querySelectorAll('[role="status"]')
-    expect(statuses).toHaveLength(1)
-    const status = statuses[0] as HTMLElement
-    expect(status.getAttribute('aria-live')).toBe('polite')
-    expect(status.getAttribute('aria-atomic')).toBe('true')
-    expect(status.textContent).toBe(COPY.count)
-  })
-})
-
-describe('bulk bar: commands', () => {
-  it('offers select-visible/all, both batch actions, Undo and Clear', () => {
-    const spies = renderBar()
-    fireEvent.click(screen.getByRole('button', { name: COPY.selectVisible }))
-    fireEvent.click(screen.getByRole('button', { name: COPY.selectAll }))
-    fireEvent.click(screen.getByRole('button', { name: t('contract.action.batchDismiss') }))
-    fireEvent.click(screen.getByRole('button', { name: t('contract.action.batchSnooze') }))
+describe('bulk bar: verbs, Undo and Clear', () => {
+  it('renders the caller verbs beside one Undo and Clear', () => {
+    const spies = renderBar({ verbs: <button type="button">Dismiss selected</button> })
+    expect(screen.getByRole('button', { name: 'Dismiss selected' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: t('inbox.undo') }))
-    fireEvent.click(screen.getByRole('button', { name: t('candidate.bulk.clear') }))
-    expect(spies.onSelectVisible).toHaveBeenCalledTimes(1)
-    expect(spies.onSelectAll).toHaveBeenCalledTimes(1)
-    expect(spies.onDismiss).toHaveBeenCalledTimes(1)
-    expect(spies.onSnooze).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: t('bulk.clear') }))
     expect(spies.onUndo).toHaveBeenCalledTimes(1)
     expect(spies.onClear).toHaveBeenCalledTimes(1)
   })
 
   it('renders only the commands the caller can honour', () => {
-    render(
-      <BulkBar
-        t={t}
-        copy={{ label: COPY.label, count: COPY.count }}
-        onClear={() => undefined}
-      />,
-    )
-    expect(screen.getByRole('button', { name: t('candidate.bulk.clear') })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: COPY.selectVisible })).toBeNull()
-    expect(screen.queryByRole('button', { name: COPY.selectAll })).toBeNull()
+    render(<BulkBar t={t} label={LABEL} onClear={() => undefined} />)
+    expect(screen.getByRole('button', { name: t('bulk.clear') })).toBeTruthy()
     expect(screen.queryByRole('button', { name: t('inbox.undo') })).toBeNull()
-    expect(screen.queryByRole('button', { name: t('contract.action.batchDismiss') })).toBeNull()
   })
 
-  it('keeps every command visible but disabled while a batch runs', () => {
+  it('keeps the bar commands visible but disabled while a batch runs', () => {
     renderBar({ pending: true })
-    const group = screen.getByRole('group', { name: COPY.label })
+    const group = screen.getByRole('group', { name: LABEL })
     expect(group.getAttribute('aria-busy')).toBe('true')
-    for (const button of screen.getAllByRole('button')) {
-      expect((button as HTMLButtonElement).disabled).toBe(true)
-    }
-    // Pending must not alter the count the bar states.
-    expect(screen.getByRole('status').textContent).toBe(COPY.count)
+    expect(screen.getByRole('button', { name: t('bulk.clear') })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: t('inbox.undo') })).toHaveProperty('disabled', true)
+  })
+})
+
+describe('selection toolbar: the always-visible entry point', () => {
+  it('offers select-all before anything is selected', () => {
+    const onSelectAll = vi.fn()
+    render(
+      <SelectionToolbar
+        t={t}
+        selected={0}
+        loaded={12}
+        visible={12}
+        onSelectAll={onSelectAll}
+        onSelectVisible={vi.fn()}
+        onClear={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('status').textContent).toBe(t('bulk.selectedOf.none', { loaded: 12 }))
+    fireEvent.click(screen.getByRole('button', { name: t('bulk.selectAll', { count: 12 }) }))
+    expect(onSelectAll).toHaveBeenCalledTimes(1)
+  })
+
+  it('states the selected count and offers visible-only selection', () => {
+    const onSelectVisible = vi.fn()
+    const onClear = vi.fn()
+    render(
+      <SelectionToolbar
+        t={t}
+        selected={3}
+        loaded={12}
+        visible={5}
+        onSelectAll={vi.fn()}
+        onSelectVisible={onSelectVisible}
+        onClear={onClear}
+      />,
+    )
+    expect(screen.getByRole('status').textContent).toBe(t('bulk.selectedOf', { selected: 3, loaded: 12 }))
+    fireEvent.click(screen.getByRole('button', { name: t('bulk.selectVisible', { count: 5 }) }))
+    expect(onSelectVisible).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: t('bulk.clear') }))
+    expect(onClear).toHaveBeenCalledTimes(1)
   })
 })
 

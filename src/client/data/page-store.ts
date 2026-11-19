@@ -75,7 +75,7 @@ export interface PageState {
   /** Selected item id, or null. */
   readonly selectedId: string | null
   /** Candidates ticked for a bulk confirm (Candidates tab only). */
-  readonly candidateSelection: ReadonlySet<string>
+  readonly selection: ReadonlySet<string>
   /** Last remembered list scroll offset in pixels. */
   readonly scrollTop: number
 }
@@ -108,12 +108,18 @@ export interface PageStoreActions {
   setFilters(patch: Partial<PageFilters>): void
   toggleCollapsed(key: string): void
   select(itemId: string | null): void
-  /** Tick/untick one candidate for a bulk confirm. */
-  toggleCandidate(itemId: string): void
-  /** Drop one candidate from the bulk selection (it left the list). */
-  untickCandidate(itemId: string): void
-  /** Clear the bulk-candidate selection. */
-  clearCandidates(): void
+  /** Tick/untick one row for a bulk action. */
+  toggleSelected(itemId: string): void
+  /** Drop one row from the bulk selection (it left the list). */
+  untickSelected(itemId: string): void
+  /** Clear the bulk selection. */
+  clearSelection(): void
+  /**
+   * Replace the bulk selection with a set of row ids ("select all loaded",
+   * "select visible", or a shift range).
+   * @param itemIds - ids to select.
+   */
+  selectMany(itemIds: Iterable<string>): void
   /**
    * Drop ticks for candidates the list no longer shows.
    *
@@ -124,7 +130,7 @@ export interface PageStoreActions {
    * @param visibleIds - ids the current section actually renders.
    * @returns the number of dropped ticks.
    */
-  pruneCandidates(visibleIds: Iterable<string>): number
+  pruneSelection(visibleIds: Iterable<string>): number
   /** Remember the list scroll offset without notifying subscribers. */
   rememberScroll(scrollTop: number): void
   /** Explicit reset, used by tests and a future "clear view" control. */
@@ -203,7 +209,7 @@ export function createPageStore(initial: Partial<PageFilters> = {}): PageStore {
     filters: { ...INITIAL_FILTERS, ...initial },
     collapsed: new Set<string>(),
     selectedId: null,
-    candidateSelection: new Set<string>(),
+    selection: new Set<string>(),
     scrollTop: 0,
   }
   const listeners = new Set<() => void>()
@@ -232,7 +238,7 @@ export function createPageStore(initial: Partial<PageFilters> = {}): PageStore {
         // Changing section keeps the workspace lens (the same axis still
         // applies) but drops the selection: the item may not be in the new tab.
         // A section change drops both the item selection and any bulk ticks.
-        publish({ ...view, filters: { ...view.filters, tab }, selectedId: null, candidateSelection: new Set<string>() })
+        publish({ ...view, filters: { ...view.filters, tab }, selectedId: null, selection: new Set<string>() })
       },
       setGroupBy(groupBy) {
         if (groupBy === view.filters.groupBy) return
@@ -275,33 +281,39 @@ export function createPageStore(initial: Partial<PageFilters> = {}): PageStore {
         else collapsed.add(key)
         publish({ ...view, collapsed })
       },
-      toggleCandidate(itemId) {
-        const candidateSelection = new Set(view.candidateSelection)
-        if (candidateSelection.has(itemId)) candidateSelection.delete(itemId)
-        else candidateSelection.add(itemId)
-        publish({ ...view, candidateSelection })
+      toggleSelected(itemId) {
+        const selection = new Set(view.selection)
+        if (selection.has(itemId)) selection.delete(itemId)
+        else selection.add(itemId)
+        publish({ ...view, selection })
       },
-      untickCandidate(itemId) {
-        if (!view.candidateSelection.has(itemId)) return
-        const candidateSelection = new Set(view.candidateSelection)
-        candidateSelection.delete(itemId)
-        publish({ ...view, candidateSelection })
+      untickSelected(itemId) {
+        if (!view.selection.has(itemId)) return
+        const selection = new Set(view.selection)
+        selection.delete(itemId)
+        publish({ ...view, selection })
       },
-      clearCandidates() {
-        if (view.candidateSelection.size === 0) return
-        publish({ ...view, candidateSelection: new Set<string>() })
+      clearSelection() {
+        if (view.selection.size === 0) return
+        publish({ ...view, selection: new Set<string>() })
       },
-      pruneCandidates(visibleIds) {
-        if (view.candidateSelection.size === 0) return 0
+      selectMany(itemIds) {
+        const selection = new Set(itemIds)
+        if (selection.size === view.selection.size
+          && [...selection].every(id => view.selection.has(id))) return
+        publish({ ...view, selection })
+      },
+      pruneSelection(visibleIds) {
+        if (view.selection.size === 0) return 0
         const visible = new Set(visibleIds)
         let removed = 0
-        const candidateSelection = new Set<string>()
-        for (const id of view.candidateSelection) {
-          if (visible.has(id)) candidateSelection.add(id)
+        const selection = new Set<string>()
+        for (const id of view.selection) {
+          if (visible.has(id)) selection.add(id)
           else removed += 1
         }
         if (removed === 0) return 0
-        publish({ ...view, candidateSelection })
+        publish({ ...view, selection })
         return removed
       },
       select(itemId) {
@@ -325,7 +337,7 @@ export function createPageStore(initial: Partial<PageFilters> = {}): PageStore {
           filters: { ...INITIAL_FILTERS },
           collapsed: new Set<string>(),
           selectedId: null,
-          candidateSelection: new Set<string>(),
+          selection: new Set<string>(),
           scrollTop: 0,
         })
       },

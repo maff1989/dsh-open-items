@@ -104,7 +104,9 @@ import {
   OutcomeNotice,
   QueueHeader,
   QueueRow,
+  ReviewBatchSheet,
   ReviewRow,
+  SelectionToolbar,
   ShortcutSheet,
   SnoozeMenu,
   StatePanel,
@@ -114,7 +116,6 @@ import {
   nextRowId,
   useAnnouncer,
   type AnswerApprovalContext,
-  type BulkBarCopy,
   type FilterBarValue,
   type FilterOption,
   type StatePanelDiagnostics,
@@ -223,6 +224,14 @@ interface BulkOutcomeState {
   readonly total: number
   readonly failures: readonly { readonly item: OpenItemRecord; readonly message: string }[]
   readonly undo?: () => Promise<BulkUndoResult>
+}
+
+/** One Review batch's honest result: landed, attempted, and per-row failures. */
+interface BulkReviewOutcome {
+  readonly intent: 'promote' | 'suppress'
+  readonly confirmed: number
+  readonly total: number
+  readonly failures: readonly { readonly item: OpenItemRecord; readonly message: string }[]
 }
 
 /** The write intent one single-item feedback line names. */
@@ -647,8 +656,12 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
   const [shortcutOpen, setShortcutOpen] = useState(false)
   const [focusTarget, setFocusTarget] = useState<string | null>(null)
   const [cleared, setCleared] = useState(false)
-  const [bulkSelection, setBulkSelection] = useState<ReadonlySet<string>>(() => new Set())
   const [bulkBusy, setBulkBusy] = useState(false)
+  const [bulkKinds, setBulkKinds] = useState<ReadonlyMap<string, OpenItemKind>>(() => new Map())
+  const [bulkReviewOpen, setBulkReviewOpen] = useState(false)
+  const [bulkSuppressOpen, setBulkSuppressOpen] = useState(false)
+  const [bulkSuppressAck, setBulkSuppressAck] = useState(false)
+  const [bulkReviewOutcome, setBulkReviewOutcome] = useState<BulkReviewOutcome | undefined>(undefined)
   const [bulkResult, setBulkResult] = useState<BulkOutcomeState | undefined>(undefined)
   const [bulkSnoozeOpen, setBulkSnoozeOpen] = useState(false)
   const [bulkStale, setBulkStale] = useState<number | undefined>(undefined)
@@ -789,8 +802,12 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
 
   // A section change drops the bulk selection with the selection itself.
   useEffect(() => {
-    setBulkSelection(new Set())
     setBulkResult(undefined)
+    setBulkReviewOutcome(undefined)
+    setBulkKinds(new Map())
+    setBulkReviewOpen(false)
+    setBulkSuppressOpen(false)
+    setBulkSuppressAck(false)
     setBulkStale(undefined)
     setBulkSnoozeOpen(false)
     // The inline seat belongs to the action that produced it; a section change
@@ -809,13 +826,10 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
   // Ticked rows describe rows the reader can still see; dropping the rest is
   // reported, never silent (the legacy stale-tick rule).
   useEffect(() => {
-    if (bulkSelection.size === 0) return
-    const visible = new Set(baseItems.map(item => item.id))
-    const dropped = [...bulkSelection].filter(id => !visible.has(id)).length
-    if (dropped === 0) return
-    setBulkSelection(previous => new Set([...previous].filter(id => visible.has(id))))
-    setBulkStale(dropped)
-  }, [baseItems, bulkSelection])
+    if (page.getSnapshot().selection.size === 0) return
+    const dropped = page.actions.pruneSelection(baseItems.map(item => item.id))
+    if (dropped > 0) setBulkStale(dropped)
+  }, [baseItems, page, viewState.selection])
 
   // A closed detail closes its snooze popup; a keyboard `S` reopens it.
   useEffect(() => {
@@ -1260,62 +1274,83 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
       ?? snapshot?.items.find(item => item.id === confirmSuppressId)
 
   // ---- Bulk triage ---------------------------------------------------------
+  // The selection lives in the app-scoped page store, so it outlives the page
+  // and the section change that clears it. The local state is only one batch's
+  // transient data: busy, result, corrections and dialogs.
+  const selection = viewState.selection
   const bulkAvailable = props.dismiss !== undefined || props.snooze !== undefined
-  const bulkEnabled = frame === 'needs-you'
-    && filters.tab === 'needs-you'
+  const selectionEnabled = (frame === 'needs-you' || frame === 'review')
     && !inbox.offline
     && !sectionPending
-    && bulkAvailable
+    && snapshot !== undefined
+    && (frame === 'review' ? props.candidates !== undefined : bulkAvailable)
+  const selectedItems = useMemo(
+    () => baseItems.filter(item => selection.has(item.id)),
+    [baseItems, selection],
+  )
+  const selectedCandidates = useMemo(
+    () => selectedItems.filter(item => item.tier === 'candidate'),
+    [selectedItems],
+  )
 
+  // The store clears the selection on a section change; say so rather than
+  // losing the ticks silently. A Clear click also empties the set, so the
+  // announcement is tied to the tab change, never to the count alone.
+  const lastTabRef = useRef(filters.tab)
+  const selectionCountRef = useRef(selection.size)
   useEffect(() => {
-    if (!bulkEnabled && bulkSelection.size > 0) setBulkSelection(new Set())
-  }, [bulkEnabled, bulkSelection.size])
+    const tabChanged = lastTabRef.current !== filters.tab
+    const before = selectionCountRef.current
+    lastTabRef.current = filters.tab
+    selectionCountRef.current = selection.size
+    if (!tabChanged || before <= 0 || selection.size > 0) return
+    announcer.announce(t(before === 1 ? 'bulk.sectionCleared.one' : 'bulk.sectionCleared.other', { count: before }))
+  }, [announcer, filters.tab, selection.size, t])
+  useEffect(() => {
+    if (!selectionEnabled && viewState.selection.size > 0) page.actions.clearSelection()
+  }, [page, selectionEnabled, viewState.selection.size])
 
   const clearBulk = useCallback((): void => {
-    setBulkSelection(new Set())
+    page.actions.clearSelection()
     setBulkStale(undefined)
-  }, [])
+  }, [page])
 
   const toggleBulk = useCallback((itemId: string): void => {
     const shift = bulkShiftRef.current
     bulkShiftRef.current = false
     setBulkStale(undefined)
-    setBulkSelection((previous) => {
-      const next = new Set(previous)
-      const anchor = bulkAnchorRef.current
-      if (shift && anchor !== undefined && anchor !== itemId) {
-        const ids = baseItems.map(item => item.id)
-        const from = ids.indexOf(anchor)
-        const to = ids.indexOf(itemId)
-        if (from !== -1 && to !== -1) {
-          const [start, end] = from <= to ? [from, to] : [to, from]
-          const selected = next.has(itemId)
-          for (let index = start; index <= end; index += 1) {
-            const id = ids[index]
-            if (id === undefined) continue
-            if (selected) next.delete(id)
-            else next.add(id)
-          }
-          return next
+    const anchor = bulkAnchorRef.current
+    if (shift && anchor !== undefined && anchor !== itemId) {
+      const ids = baseItems.map(item => item.id)
+      const from = ids.indexOf(anchor)
+      const to = ids.indexOf(itemId)
+      if (from !== -1 && to !== -1) {
+        const [start, end] = from <= to ? [from, to] : [to, from]
+        const next = new Set(page.getSnapshot().selection)
+        const selected = next.has(itemId)
+        for (let index = start; index <= end; index += 1) {
+          const id = ids[index]
+          if (id === undefined) continue
+          if (selected) next.delete(id)
+          else next.add(id)
         }
+        page.actions.selectMany(next)
+        return
       }
-      if (next.has(itemId)) next.delete(itemId)
-      else next.add(itemId)
-      bulkAnchorRef.current = itemId
-      return next
-    })
-  }, [baseItems])
+    }
+    page.actions.toggleSelected(itemId)
+    bulkAnchorRef.current = itemId
+  }, [baseItems, page])
 
   const selectVisibleBulk = useCallback((): void => {
-    // FYI rows are not bulk-selectable; the rendered Needs-you rows are.
-    setBulkSelection(new Set(visibleRows.map(row => row.item.id)))
     setBulkStale(undefined)
-  }, [visibleRows])
+    page.actions.selectMany(visibleRows.map(row => row.item.id))
+  }, [page, visibleRows])
 
   const selectAllBulk = useCallback((): void => {
-    setBulkSelection(new Set(baseItems.map(item => item.id)))
     setBulkStale(undefined)
-  }, [baseItems])
+    page.actions.selectMany(baseItems.map(item => item.id))
+  }, [baseItems, page])
 
   const runBulkUndo = useCallback(async (undo: () => Promise<BulkUndoResult>): Promise<void> => {
     setBulkBusy(true)
@@ -1348,9 +1383,12 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
     const snooze = props.snooze
     if (plan.intent === 'dismiss' ? dismiss === undefined : snooze === undefined) return
     bulkRunningRef.current = true
-    const targets = baseItems.filter(item => bulkSelection.has(item.id))
+    const targets = selectedItems
     if (targets.length === 0) {
-      setBulkSelection(new Set())
+      // One pass at a time, always released: a selection that emptied between
+      // the click and the write must not wedge every later batch.
+      page.actions.clearSelection()
+      bulkRunningRef.current = false
       return
     }
     setBulkBusy(true)
@@ -1378,7 +1416,7 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
     }
     setBulkResult(result)
     // Failed rows stay ticked so the sticky bar remains their honest retry path.
-    setBulkSelection(new Set(result.failures.map(failure => failure.item.id)))
+    page.actions.selectMany(result.failures.map(failure => failure.item.id))
     refresh()
     const text = bulkSummaryOf(t, result)
     answerNotices.show({
@@ -1395,7 +1433,106 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
     })
     if (result.failures.length > 0) announcer.announceFailure(text)
     else announcer.announce(text)
-  }, [announcer, answerSignal, baseItems, bulkSelection, props.dismiss, props.snooze, refresh, runBulkUndo, t])
+  }, [announcer, answerSignal, page, props.dismiss, props.snooze, refresh, runBulkUndo, selectedItems, t])
+
+  // ---- Review batch decisions ---------------------------------------------
+  const openReviewBatch = useCallback((): void => {
+    setBulkKinds(new Map(candidateKinds))
+    setBulkReviewOpen(true)
+  }, [candidateKinds])
+  const openBulkSuppress = useCallback((): void => {
+    setBulkSuppressAck(false)
+    setBulkSuppressOpen(true)
+  }, [])
+
+  const runReviewBatch = useCallback(async (): Promise<void> => {
+    const candidates = props.candidates
+    if (candidates === undefined || selectedCandidates.length === 0) return
+    setBulkBusy(true)
+    setBulkReviewOpen(false)
+    setOutcome(undefined)
+    setBulkReviewOutcome(undefined)
+    try {
+      const targets = selectedCandidates.map(item => ({
+        item,
+        patch: promotePatchOf(
+          item,
+          bulkKinds.get(item.id) ?? candidateKinds.get(item.id) ?? item.kind,
+          candidateTitles.get(item.id),
+        ),
+      }))
+      const result = await candidates.promoteMany(targets)
+      for (let index = 0; index < result.confirmed; index += 1) diagnosticsStore?.record('review.promoted')
+      const failures = result.failures.flatMap((failure) => {
+        const item = selectedCandidates.find(entry => entry.id === failure.itemId)
+        return item === undefined ? [] : [{ item, message: failure.message }]
+      })
+      setCandidateFailures((previous) => {
+        const next = new Map(previous)
+        for (const failure of failures) next.set(failure.item.id, { message: failure.message, retry: 'promote' })
+        return next
+      })
+      setCandidateKinds((previous) => {
+        const next = new Map(previous)
+        for (const item of selectedCandidates) {
+          if (!failures.some(failure => failure.item.id === item.id)) next.delete(item.id)
+        }
+        return next
+      })
+      setCandidateTitles((previous) => {
+        const next = new Map(previous)
+        for (const item of selectedCandidates) {
+          if (!failures.some(failure => failure.item.id === item.id)) next.delete(item.id)
+        }
+        return next
+      })
+      setBulkReviewOutcome({ intent: 'promote', confirmed: result.confirmed, total: targets.length, failures })
+      page.actions.selectMany(failures.map(failure => failure.item.id))
+      refresh()
+      const text = result.failed === 0
+        ? t(result.confirmed === 1 ? 'candidate.bulk.promoted.one' : 'candidate.bulk.promoted.other', { count: result.confirmed })
+        : t('review.group.result.partial', { done: result.confirmed, total: targets.length, failed: result.failed })
+      answerNotices.show({ tone: result.failed > 0 ? 'error' : 'ok', text })
+      if (result.failed > 0) announcer.announceFailure(text)
+      else announcer.announce(text)
+    } finally {
+      setBulkBusy(false)
+    }
+  }, [announcer, bulkKinds, candidateKinds, candidateTitles, diagnosticsStore, page, props.candidates, refresh, selectedCandidates, t])
+
+  const runBulkSuppress = useCallback(async (): Promise<void> => {
+    const candidates = props.candidates
+    if (candidates === undefined || selectedCandidates.length === 0) return
+    setBulkBusy(true)
+    setBulkSuppressOpen(false)
+    setOutcome(undefined)
+    setBulkReviewOutcome(undefined)
+    try {
+      const result = await candidates.suppressMany(selectedCandidates)
+      for (let index = 0; index < result.confirmed; index += 1) diagnosticsStore?.record('review.suppressed')
+      const failures = result.failures.flatMap((failure) => {
+        const item = selectedCandidates.find(entry => entry.id === failure.itemId)
+        return item === undefined ? [] : [{ item, message: failure.message }]
+      })
+      setCandidateFailures((previous) => {
+        const next = new Map(previous)
+        for (const failure of failures) next.set(failure.item.id, { message: failure.message, retry: 'suppress' })
+        return next
+      })
+      setBulkReviewOutcome({ intent: 'suppress', confirmed: result.confirmed, total: selectedCandidates.length, failures })
+      page.actions.selectMany(failures.map(failure => failure.item.id))
+      refresh()
+      const text = result.failed === 0
+        ? t(result.confirmed === 1 ? 'candidate.bulk.suppressed.one' : 'candidate.bulk.suppressed.other', { count: result.confirmed })
+        : t('review.group.result.partial', { done: result.confirmed, total: selectedCandidates.length, failed: result.failed })
+      answerNotices.show({ tone: result.failed > 0 ? 'error' : 'ok', text })
+      if (result.failed > 0) announcer.announceFailure(text)
+      else announcer.announce(text)
+    } finally {
+      setBulkBusy(false)
+      setBulkSuppressAck(false)
+    }
+  }, [announcer, diagnosticsStore, page, props.candidates, refresh, selectedCandidates, t])
 
   // ---- Keyboard ------------------------------------------------------------
   const primaryLabel = props.shortcuts?.keys().send[0]
@@ -1899,7 +2036,7 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
   }
 
   const renderDefaultRow = (item: OpenItemRecord, selectable = true): ReactNode => {
-    const checked = bulkSelection.has(item.id)
+    const checked = selection.has(item.id)
     const failure = writeFailures.get(item.id)
     const mediumExpandable = layout === 'medium' && item.id === viewState.selectedId
     return (
@@ -1908,7 +2045,7 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
           className="dsh-oi-v2row"
           data-checked={checked ? 'true' : 'false'}
         >
-          {bulkEnabled && selectable && (
+          {selectionEnabled && selectable && (
             <span
               className="dsh-oi-v2rowCheck"
               onClickCapture={(event) => { bulkShiftRef.current = event.shiftKey }}
@@ -1953,30 +2090,49 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
 
   const renderReviewRow = (item: OpenItemRecord): ReactNode => {
     const mediumExpandable = layout === 'medium' && item.id === viewState.selectedId
+    const checked = selection.has(item.id)
     return (
       <Fragment key={item.id}>
-        <ReviewRow
-          item={item}
-          t={t}
-          now={now}
-          selected={item.id === viewState.selectedId}
-          onSelect={selectRow}
-          kind={candidateKinds.get(item.id) ?? item.kind}
-          onPromote={() => { runCandidate(item, 'promote') }}
-          onSuppress={() => { setConfirmSuppressId(item.id) }}
-          pending={candidateBusy.has(item.id)}
-          unavailable={props.candidates === undefined}
-          {...(candidateFailures.get(item.id) === undefined
-            ? {}
-            : { failure: candidateFailures.get(item.id) as CandidateFailure })}
-          onRetry={(retry) => {
-            if (retry === 'promote') runCandidate(item, 'promote')
-            else setConfirmSuppressId(item.id)
-          }}
-          {...(mediumExpandable ? { expandableId: detailIdOf(item.id) } : {})}
-          isNew={isNewRecord(item)}
-          {...(sessionTitleOf === undefined ? {} : { sessionTitle: sessionTitleOf })}
-        />
+        <li className="dsh-oi-v2row" data-checked={checked ? 'true' : 'false'}>
+          {selectionEnabled && (
+            <span
+              className="dsh-oi-v2rowCheck"
+              onClickCapture={(event) => { bulkShiftRef.current = event.shiftKey }}
+            >
+              <Checkbox
+                checked={checked}
+                disabled={bulkBusy}
+                label={t('bulk.select', { title: toPlainText(item.title) })}
+                onChange={() => { toggleBulk(item.id) }}
+              />
+            </span>
+          )}
+          <div className="dsh-oi-v2rowBody">
+            <ReviewRow
+              root="div"
+              item={item}
+              t={t}
+              now={now}
+              selected={item.id === viewState.selectedId}
+              onSelect={selectRow}
+              kind={candidateKinds.get(item.id) ?? item.kind}
+              onPromote={() => { runCandidate(item, 'promote') }}
+              onSuppress={() => { setConfirmSuppressId(item.id) }}
+              pending={candidateBusy.has(item.id)}
+              unavailable={props.candidates === undefined}
+              {...(candidateFailures.get(item.id) === undefined
+                ? {}
+                : { failure: candidateFailures.get(item.id) as CandidateFailure })}
+              onRetry={(retry) => {
+                if (retry === 'promote') runCandidate(item, 'promote')
+                else setConfirmSuppressId(item.id)
+              }}
+              {...(mediumExpandable ? { expandableId: detailIdOf(item.id) } : {})}
+              isNew={isNewRecord(item)}
+              {...(sessionTitleOf === undefined ? {} : { sessionTitle: sessionTitleOf })}
+            />
+          </div>
+        </li>
         {mediumExpandable && (
           <li className="dsh-oi-v2inlineDetail" id={detailIdOf(item.id)}>
             {renderLiveDetail(item, 'close')}
@@ -2235,15 +2391,6 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
   }
 
   // ---- Bulk bar and result seat -------------------------------------------
-  const bulkCopy: BulkBarCopy = {
-    label: t('bulk.aria'),
-    count: t(bulkSelection.size === 1 ? 'bulk.selected.one' : 'bulk.selected.other', {
-      count: bulkSelection.size,
-    }),
-    selectVisible: t('bulk.selectVisible'),
-    selectAll: t('bulk.selectAll'),
-  }
-
   const renderBulk = (): ReactNode => (
     <>
       {bulkStale !== undefined && bulkStale > 0 && (
@@ -2251,26 +2398,55 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
           {t(bulkStale === 1 ? 'bulk.stale.one' : 'bulk.stale.other', { count: bulkStale })}
         </p>
       )}
-      {bulkEnabled && bulkSelection.size > 0 && (
+      {selectionEnabled && selection.size > 0 && (
         <BulkBar
           t={t}
-          copy={bulkCopy}
+          label={t('bulk.aria')}
           pending={bulkBusy}
-          onSelectVisible={selectVisibleBulk}
-          onSelectAll={selectAllBulk}
           onClear={clearBulk}
-          {...(props.dismiss === undefined ? {} : { onDismiss: () => { void runBulk({ intent: 'dismiss' }) } })}
-          {...(props.snooze === undefined ? {} : { onSnooze: () => { setBulkSnoozeOpen(true) } })}
-          {...(bulkResult?.undo === undefined || bulkSelection.size === 0
-            ? {}
-            : {
-                onUndo: () => {
-                  if (bulkResult.undo !== undefined) void runBulkUndo(bulkResult.undo)
-                },
-              })}
+          verbs={frame === 'review'
+            ? (
+              <>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={bulkBusy || selectedCandidates.length === 0}
+                  onClick={openReviewBatch}
+                >
+                  {t(selectedCandidates.length === 1 ? 'candidate.bulk.confirm.one' : 'candidate.bulk.confirm.other', {
+                    count: selectedCandidates.length,
+                  })}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={bulkBusy || selectedCandidates.length === 0}
+                  onClick={openBulkSuppress}
+                >
+                  {t('candidate.action.suppress')}
+                </Button>
+              </>
+            )
+            : (
+              <>
+                {props.dismiss !== undefined && (
+                  <Button size="sm" variant="outline" disabled={bulkBusy} onClick={() => { void runBulk({ intent: 'dismiss' }) }}>
+                    {actionText(t, 'batchDismiss')}
+                  </Button>
+                )}
+                {props.snooze !== undefined && (
+                  <Button size="sm" variant="outline" disabled={bulkBusy} onClick={() => { setBulkSnoozeOpen(true) }}>
+                    {actionText(t, 'batchSnooze')}
+                  </Button>
+                )}
+              </>
+            )}
+          {...(frame === 'needs-you' && bulkResult?.undo !== undefined && selection.size > 0
+            ? { onUndo: () => { if (bulkResult.undo !== undefined) void runBulkUndo(bulkResult.undo) } }
+            : {})}
         />
       )}
-      {bulkEnabled && bulkSnoozeOpen && (
+      {frame === 'needs-you' && selectionEnabled && bulkSnoozeOpen && (
         <div className="dsh-oi-v2horizons" role="group" aria-label={t('bulk.snooze.prompt')}>
           {SNOOZE_HORIZONS.map(horizon => (
             <Button
@@ -2299,7 +2475,7 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
               })}
             </p>
           ))}
-          {bulkResult.undo !== undefined && bulkSelection.size === 0 && (
+          {bulkResult.undo !== undefined && selection.size === 0 && (
             <div>
               <Button
                 size="sm"
@@ -2313,6 +2489,33 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
               </Button>
             </div>
           )}
+        </div>
+      )}
+      {bulkReviewOutcome !== undefined && (
+        <div className="dsh-oi-v2bulkResults" role="group" aria-label={t('bulk.aria')}>
+          <p className="dsh-oi-v2bulkResultLine" role="status">
+            {bulkReviewOutcome.failures.length === 0
+              ? (bulkReviewOutcome.intent === 'promote'
+                ? t(bulkReviewOutcome.confirmed === 1
+                  ? 'candidate.bulk.promoted.one'
+                  : 'candidate.bulk.promoted.other', { count: bulkReviewOutcome.confirmed })
+                : t(bulkReviewOutcome.confirmed === 1
+                  ? 'candidate.bulk.suppressed.one'
+                  : 'candidate.bulk.suppressed.other', { count: bulkReviewOutcome.confirmed }))
+              : t('review.group.result.partial', {
+                done: bulkReviewOutcome.confirmed,
+                total: bulkReviewOutcome.total,
+                failed: bulkReviewOutcome.failures.length,
+              })}
+          </p>
+          {bulkReviewOutcome.failures.map(failure => (
+            <p className="dsh-oi-v2bulkFailure" key={failure.item.id}>
+              {t('bulk.failure.line', {
+                title: toPlainText(failure.item.title),
+                reason: failure.message,
+              })}
+            </p>
+          ))}
         </div>
       )}
     </>
@@ -2764,6 +2967,18 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
               aria-labelledby={`dsh-oi-v2-tab-${frame}`}
             >
               <div className="dsh-oi-v2listColumn">
+                {selectionEnabled && baseItems.length > 0 && (
+                  <SelectionToolbar
+                    t={t}
+                    selected={selection.size}
+                    loaded={baseItems.length}
+                    visible={visibleRows.length}
+                    pending={bulkBusy}
+                    onSelectAll={selectAllBulk}
+                    onSelectVisible={selectVisibleBulk}
+                    onClear={clearBulk}
+                  />
+                )}
                 <div className="dsh-oi-v2listScroll" ref={scrollRef} onScroll={onScroll}>
                   {renderList()}
                 </div>
@@ -2817,6 +3032,31 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
         open={shortcutOpen}
         primary={primaryLabel}
         onClose={() => { setShortcutOpen(false) }}
+      />
+      <ReviewBatchSheet
+        t={t}
+        open={bulkReviewOpen}
+        items={selectedCandidates}
+        kinds={bulkKinds}
+        pending={bulkBusy}
+        onClose={() => { setBulkReviewOpen(false) }}
+        onKindChange={(itemId, next) => {
+          setBulkKinds(previous => new Map(previous).set(itemId, next))
+        }}
+        onConfirm={() => { void runReviewBatch() }}
+      />
+      <RiskConfirmation
+        open={bulkSuppressOpen}
+        title={t('candidate.bulk.suppress.title', { count: selectedCandidates.length })}
+        description={t('candidate.bulk.suppress.body', { count: selectedCandidates.length })}
+        acknowledgeLabel={t('candidate.bulk.suppress.acknowledge')}
+        cancelLabel={t('answer.approval.cancel')}
+        closeLabel={t('answer.approval.close')}
+        confirmLabel={t('candidate.action.suppress')}
+        acknowledged={bulkSuppressAck}
+        onAcknowledgedChange={setBulkSuppressAck}
+        onCancel={() => { setBulkSuppressOpen(false) }}
+        onConfirm={() => { void runBulkSuppress() }}
       />
     </div>
   )

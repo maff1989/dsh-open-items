@@ -23,9 +23,21 @@
  */
 
 /** Token-only stylesheet of the shared queue components. */
+/*
+ * Design notes, kept beside the sheet but out of the injected CSS string so
+ * the shipped bundle carries no prose comments:
+ *
+ * One scan row: decorative urgency mark, two-line title, one quiet meta line and a quiet action slot on the 76 px rhythm (D12).
+ * The review card owns its surface; its scan line is a borderless header.
+ * The quiet action slot takes its own line rather than squeezing the body below a readable width (measured 79px at 320px without this).
+ * One group heading: the disclosure title, its counts, the new-activity time and the "Open session" affordance.
+ * The label and the activity time are the first things a narrow group header gives up: the count and the icon action stay reachable.
+ * One review card: the scan line, the evidence quote, the why-suggested lines, the inferred kind with its picker, and the two confirm actions.
+ * One page bar: the page title and the refresh action. Section navigation and the actionable counts live in the section strip; the filter band owns the view narrowing.
+ * One filter band: search with its scope copy, the facet menu, group by, sort and clear. It wraps at any width and states no viewport assumption.
+ */
 export const QUEUE_COMPONENT_STYLES = `
-/* One scan row: decorative urgency mark, two-line title, one quiet meta line
-   and a quiet action slot on the 76 px rhythm (D12). */
+
 .dsh-oi-qrow {
   background: var(--dsw-alias-settings-card-fill);
   border: 0.5px solid var(--dsw-alias-settings-card-stroke);
@@ -49,7 +61,7 @@ export const QUEUE_COMPONENT_STYLES = `
   background: var(--dsw-alias-bg-layer-1);
   border-color: var(--dsw-alias-state-business-primary);
 }
-/* The review card owns its surface; its scan line is a borderless header. */
+
 .dsh-oi-qrow[data-variant='review'] {
   background: none;
   border-color: transparent;
@@ -148,8 +160,7 @@ export const QUEUE_COMPONENT_STYLES = `
   gap: 6px;
 }
 @container dsh-oi-qrow (max-width: 380px) {
-  /* The quiet action slot takes its own line rather than squeezing the
-     body below a readable width (measured 79px at 320px without this). */
+  
   .dsh-oi-qrowActions {
     flex-basis: 100%;
     justify-content: flex-end;
@@ -164,8 +175,7 @@ export const QUEUE_COMPONENT_STYLES = `
   }
 }
 
-/* One group heading: the disclosure title, its counts, the new-activity time
-   and the "Open session" affordance. */
+
 .dsh-oi-qgroup {
   container-name: dsh-oi-qgroup;
   container-type: inline-size;
@@ -201,8 +211,7 @@ export const QUEUE_COMPONENT_STYLES = `
 .dsh-oi-qgroupOpenLabel {
   white-space: nowrap;
 }
-/* The label and the activity time are the first things a narrow group header
-   gives up: the count and the icon action stay reachable. */
+
 @container dsh-oi-qgroup (max-width: 480px) {
   .dsh-oi-qgroupOpenLabel {
     display: none;
@@ -214,8 +223,7 @@ export const QUEUE_COMPONENT_STYLES = `
   }
 }
 
-/* One review card: the scan line, the evidence quote, the why-suggested lines,
-   the inferred kind with its picker, and the two confirm actions. */
+
 .dsh-oi-qreview {
   background: var(--dsw-alias-settings-card-fill);
   border: 0.5px solid var(--dsw-alias-settings-card-stroke);
@@ -279,9 +287,7 @@ export const QUEUE_COMPONENT_STYLES = `
   margin: 0;
 }
 
-/* One page bar: the page title and the refresh action. Section navigation and
-   the actionable counts live in the section strip; the filter band owns the
-   view narrowing. */
+
 .dsh-oi-qheader {
   align-items: center;
   display: flex;
@@ -302,8 +308,7 @@ export const QUEUE_COMPONENT_STYLES = `
   margin-inline-start: auto;
 }
 
-/* One filter band: search with its scope copy, the facet menu, group by, sort
-   and clear. It wraps at any width and states no viewport assumption. */
+
 .dsh-oi-qfilters {
   container-name: dsh-oi-qfilters;
   container-type: inline-size;

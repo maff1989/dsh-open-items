@@ -157,26 +157,26 @@ describe('session narrowing', () => {
 describe('bulk candidate selection', () => {
   it('prunes ticks the visible list no longer contains and counts them', () => {
     const store = createPageStore({ tab: 'candidates' })
-    store.actions.toggleCandidate('candidate-1')
-    store.actions.toggleCandidate('candidate-2')
-    store.actions.toggleCandidate('candidate-3')
-    expect(store.getSnapshot().candidateSelection.size).toBe(3)
+    store.actions.toggleSelected('candidate-1')
+    store.actions.toggleSelected('candidate-2')
+    store.actions.toggleSelected('candidate-3')
+    expect(store.getSnapshot().selection.size).toBe(3)
     // A search/workspace/session narrowing hides candidate-2: its tick is
     // pruned, and the count says one was dropped (never silently).
-    expect(store.actions.pruneCandidates(['candidate-1', 'candidate-3'])).toBe(1)
-    expect([...store.getSnapshot().candidateSelection].sort()).toEqual(['candidate-1', 'candidate-3'])
+    expect(store.actions.pruneSelection(['candidate-1', 'candidate-3'])).toBe(1)
+    expect([...store.getSnapshot().selection].sort()).toEqual(['candidate-1', 'candidate-3'])
     // Pruning again is a no-op and does not notify.
     const listener = vi.fn()
     store.subscribe(listener)
-    expect(store.actions.pruneCandidates(['candidate-1', 'candidate-3'])).toBe(0)
+    expect(store.actions.pruneSelection(['candidate-1', 'candidate-3'])).toBe(0)
     expect(listener).not.toHaveBeenCalled()
   })
 
   it('clears every tick when the section changes', () => {
     const store = createPageStore({ tab: 'candidates' })
-    store.actions.toggleCandidate('candidate-1')
+    store.actions.toggleSelected('candidate-1')
     store.actions.setTab('needs-you')
-    expect(store.getSnapshot().candidateSelection.size).toBe(0)
+    expect(store.getSnapshot().selection.size).toBe(0)
   })
 })
 

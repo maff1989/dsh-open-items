@@ -118,6 +118,7 @@ const VARIANTS = {
     { suffix: '-review-expanded', state: 'review-expanded' },
     { suffix: '-review-selected', state: 'review-selected' },
     { suffix: '-review-plan', state: 'review-plan' },
+    { suffix: '-review-bulk', state: 'review-bulk' },
   ],
   card: [
     { suffix: '', state: undefined },
