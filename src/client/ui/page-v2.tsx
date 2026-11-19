@@ -43,6 +43,8 @@ import {
   IconChevronRightOutlineRegular,
   Pill,
   RiskConfirmation,
+  SegmentedTabs,
+  type SegmentedTab,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 
 import type { InboxSort, OpenItemKind, OpenItemRecord, ReplyPayload } from '../../shared/schema'
@@ -85,6 +87,7 @@ import {
   actionText,
   claimText,
   keyboardHintText,
+  newSinceChipText,
   sectionText,
   sortLabelText,
   sortText,
@@ -116,7 +119,6 @@ import {
   type StatePanelDiagnostics,
   type StatePanelVariant,
 } from './components'
-import { groupByLabel } from './components/FilterBar'
 import { answerNotices } from './answer/notices'
 import {
   attemptOf,
@@ -2303,37 +2305,96 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
     )
   }
 
-  const renderSectionHeading = (): ReactNode => {
-    const label = frame === 'needs-you'
-      ? sectionText(t, 'needsYou')
-      : frame === 'review'
-        ? sectionText(t, 'review')
-        : sectionText(t, 'history')
+  /** The localized name of one section, as its tab states it. */
+  const sectionLabelOf = (target: SectionFrame): string => sectionText(
+    t,
+    target === 'needs-you' ? 'needsYou' : target === 'review' ? 'review' : 'history',
+  )
+
+  /**
+   * The section strip: the page's navigation.
+   *
+   * It sits under the page bar so navigation precedes the content it switches,
+   * and each tab carries the actionable count of its own section, so a number is
+   * never separated from its section and a zero count stays hidden. The filter
+   * band owns the view narrowing; the strip owns only which population reads.
+   */
+  const renderSectionStrip = (): ReactNode => {
+    const tabOf = (target: SectionFrame): SegmentedTab<SectionFrame> => {
+      const count = target === 'needs-you'
+        ? view.counts.needsYou
+        : target === 'review'
+          ? view.counts.candidates
+          : 0
+      return {
+        value: target,
+        id: `dsh-oi-v2-tab-${target}`,
+        panelId: 'dsh-oi-v2-section-panel',
+        label: (
+          <>
+            {sectionLabelOf(target)}
+            {count > 0 && (
+              <span className="dsh-oi-v2tabCount">
+                {tCount(t, target === 'review' ? COUNT_KEYS.candidates : COUNT_KEYS.needsYou, count)}
+              </span>
+            )}
+          </>
+        ),
+      }
+    }
+    const tabs: [SegmentedTab<SectionFrame>, ...SegmentedTab<SectionFrame>[]] = [
+      tabOf('needs-you'),
+      tabOf('review'),
+      tabOf('history'),
+    ]
     return (
-      <div className="dsh-oi-v2headingRow">
-        <h2 className="dsh-oi-v2sectionTitle" id="dsh-oi-v2-section-title">{label}</h2>
-        <div className="dsh-oi-v2chips">
-          {frame === 'needs-you' && view.counts.snoozed > 0 && (
-            <Pill
-              className="dsh-oi-v2chip"
-              active={filters.tab === 'snoozed'}
-              onClick={toggleSnoozed}
-            >
-              {tCount(t, COUNT_KEYS.snoozed, view.counts.snoozed)}
-            </Pill>
-          )}
-          {renderSessionChip()}
-          {inbox.refreshing && (
-            <span className="dsh-oi-v2refreshing" role="status">{t('a11y.refreshing')}</span>
-          )}
-          {frame !== 'history' && (
-            <span className="dsh-oi-v2viewMeta">
-              {sortLabelText(t)}: {sortText(t, sort)}
-              {' · '}
-              {t('controls.groupBy')}: {groupByLabel(t, filters.groupBy)}
-            </span>
-          )}
-        </div>
+      <SegmentedTabs
+        className="dsh-oi-v2sectionStrip"
+        size="sm"
+        label={t('sections.aria')}
+        items={tabs}
+        value={frame}
+        onChange={switchSection}
+      />
+    )
+  }
+
+  /**
+   * The scope chips of the one filter band.
+   *
+   * Snoozed, the session narrowing and the new-since view narrow the same list,
+   * so they sit in the band that owns narrowing. History has no filter band and
+   * keeps its own session chip. A chip never navigates and never moves a count.
+   */
+  const renderScopeChips = (): ReactNode => {
+    const snoozedChip = frame === 'needs-you' && view.counts.snoozed > 0
+    const newSinceChip = frame === 'needs-you' && visitMarker > 0 && newSinceTotal > 0
+    const sessionChip = filters.sessionId !== undefined
+      && (frame !== 'history' || historyOwnSessionChip)
+    if (!snoozedChip && !newSinceChip && !sessionChip) return null
+    return (
+      <div className="dsh-oi-v2scopeChips">
+        {snoozedChip && (
+          <Pill
+            className="dsh-oi-v2chip"
+            active={filters.tab === 'snoozed'}
+            aria-pressed={filters.tab === 'snoozed'}
+            onClick={toggleSnoozed}
+          >
+            {tCount(t, COUNT_KEYS.snoozed, view.counts.snoozed)}
+          </Pill>
+        )}
+        {sessionChip && renderSessionChip()}
+        {newSinceChip && (
+          <Pill
+            className="dsh-oi-v2chip"
+            active={isNewSinceView(filters)}
+            aria-pressed={isNewSinceView(filters)}
+            onClick={toggleNewSince}
+          >
+            {newSinceChipText(t)}
+          </Pill>
+        )}
       </div>
     )
   }
@@ -2397,36 +2458,13 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
     )
   }
 
-  const renderHeader = (): ReactNode => {
-    const sections = (
-      <div className="dsh-oi-v2sections">
-        <Pill active={frame === 'needs-you'} onClick={() => { switchSection('needs-you') }}>
-          {sectionText(t, 'needsYou')}
-        </Pill>
-        <Pill active={frame === 'review'} onClick={() => { switchSection('review') }}>
-          {sectionText(t, 'review')}
-        </Pill>
-        <Pill active={frame === 'history'} onClick={() => { switchSection('history') }}>
-          {sectionText(t, 'history')}
-        </Pill>
-      </div>
-    )
-    return (
-      <QueueHeader
-        t={t}
-        counts={{ needsYou: view.counts.needsYou, review: view.counts.candidates }}
-        {...(frame === 'needs-you' && visitMarker > 0 ? { newSinceCount: newSinceTotal } : {})}
-        newSinceActive={isNewSinceView(filters)}
-        onToggleNewSince={toggleNewSince}
-        refreshing={inbox.refreshing}
-        onRefresh={refreshAll}
-        secondary={sections}
-      />
-    )
-  }
+  const renderHeader = (): ReactNode => (
+    <QueueHeader t={t} refreshing={inbox.refreshing} onRefresh={refreshAll} />
+  )
 
   const renderFilters = (): ReactNode => (
     <>
+      {renderScopeChips()}
       <div className="dsh-oi-v2filters" role="region" aria-label={t('filters.label')}>
         <FilterBar
           t={t}
@@ -2576,18 +2614,22 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
       data-layout={layout}
     >
       <LiveStatus {...announcer.live} />
+      <span className="dsh-oi-v2srOnly" role="status">
+        {inbox.refreshing ? t('a11y.refreshing') : ''}
+      </span>
       {renderHeader()}
-      {renderSectionHeading()}
+      {renderSectionStrip()}
       {renderDecayNotice()}
       {renderOutcome()}
       {frame !== 'history' && !pushed && snapshot !== undefined && renderFilters()}
+      {frame === 'history' && snapshot !== undefined && renderScopeChips()}
       {pushed
         ? (
           <div
             className="dsh-oi-v2body"
             data-layout="narrow"
             role="region"
-            aria-labelledby="dsh-oi-v2-section-title"
+            aria-label={t('page.title')}
           >
             <div className="dsh-oi-v2detailColumn" ref={detailScrollRef}>
               <div className="dsh-oi-v2detail" id={detailIdOf(selectedItem.id)} tabIndex={-1}>
@@ -2601,8 +2643,9 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
             <div
               className="dsh-oi-v2body"
               data-layout={layout}
-              role="region"
-              aria-labelledby="dsh-oi-v2-section-title"
+              role="tabpanel"
+              id="dsh-oi-v2-section-panel"
+              aria-labelledby="dsh-oi-v2-tab-history"
             >
               {pushedRegister
                 ? (
@@ -2624,8 +2667,9 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
             <div
               className="dsh-oi-v2body"
               data-layout={layout}
-              role="region"
-              aria-labelledby="dsh-oi-v2-section-title"
+              role="tabpanel"
+              id="dsh-oi-v2-section-panel"
+              aria-labelledby={`dsh-oi-v2-tab-${frame}`}
             >
               <div className="dsh-oi-v2listColumn">
                 <div className="dsh-oi-v2listScroll" ref={scrollRef} onScroll={onScroll}>

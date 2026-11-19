@@ -605,7 +605,7 @@ stale snapshot cheaply; it re-reads, it never patches a snapshot locally.
 
 **Nav row / Dot**
 The left-navigation entry for the page. The **dot** means "items new since your last
-visit"; it is not a count. The page title carries the count.
+visit"; it is not a count. The page's section strip carries each section's count.
 
 **Needs you / Review / History (2026-11-16)**
 The three page sections:
@@ -895,7 +895,7 @@ page counts, tab counts, workspace counts and session counts all follow from it.
 
 **Global counts**
 Counts are over every stored record and do not change when the user filters or searches.
-The page title count, the nav label and the session rows are all statements about the whole
+The section-strip count, the nav label and the session rows are all statements about the whole
 install.
 
 **new since last visit**

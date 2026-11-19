@@ -2,11 +2,11 @@
 /**
  * QueueHeader and FilterBar: the header band and the filter band.
  *
- * Proves the header's exactly-actionable counts (a zero count is hidden), the
- * new-since chip (hidden at zero, pressed when the view is on), refresh with
- * its busy state, the secondary slot, and the filter band's scope copy, its
- * search, the facet/group/sort menus whose accessible names carry the current
- * value, and the clear action.
+ * Proves the page bar's title and refresh with its busy state (section
+ * navigation and the actionable counts live on the section strip; narrowing
+ * lives in the filter band), and the filter band's scope copy, its search, the
+ * facet/group/sort menus whose triggers state their current value, and the
+ * clear action.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -60,96 +60,26 @@ function renderFilters(
   return { onChange }
 }
 
-describe('QueueHeader counts', () => {
-  it('states exactly the actionable counts', () => {
-    render(<QueueHeader t={t} counts={{ needsYou: 3, review: 2 }} onRefresh={vi.fn()} />)
+describe('QueueHeader page bar', () => {
+  it('states the page title and nothing that changes with the list', () => {
+    render(<QueueHeader t={t} onRefresh={vi.fn()} />)
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(t('page.title'))
-    expect(screen.getByText(t('page.count.needsYou.other', { count: 3 }))).toBeTruthy()
-    expect(screen.getByText(t('page.count.candidates.other', { count: 2 }))).toBeTruthy()
-  })
-
-  it('hides a zero count instead of printing it', () => {
-    const { container } = render(
-      <QueueHeader t={t} counts={{ needsYou: 0, review: 0 }} onRefresh={vi.fn()} />,
-    )
-    const counts = container.querySelector('.dsh-oi-qheaderCounts')
-    expect(counts?.childElementCount).toBe(0)
-    expect(screen.queryByText(/0 waiting|0 to confirm/u)).toBeNull()
-  })
-
-  it('states only the count that is actionable', () => {
-    render(<QueueHeader t={t} counts={{ needsYou: 0, review: 4 }} onRefresh={vi.fn()} />)
-    expect(screen.getByText(t('page.count.candidates.other', { count: 4 }))).toBeTruthy()
-    expect(screen.queryByText(t('page.count.needsYou.other', { count: 1 }))).toBeNull()
-  })
-})
-
-describe('QueueHeader new-since chip and refresh', () => {
-  it('hides the chip when nothing is new and toggles the view when it is', () => {
-    const onToggleNewSince = vi.fn()
-    const { rerender } = render(
-      <QueueHeader t={t} counts={{ needsYou: 1, review: 0 }} newSinceCount={0} onRefresh={vi.fn()} />,
-    )
-    expect(screen.queryByText(t('contract.newSince.chip'))).toBeNull()
-
-    rerender(
-      <QueueHeader
-        t={t}
-        counts={{ needsYou: 1, review: 0 }}
-        newSinceCount={5}
-        newSinceActive={false}
-        onToggleNewSince={onToggleNewSince}
-        onRefresh={vi.fn()}
-      />,
-    )
-    const chip = screen.getByText(t('contract.newSince.chip'))
-    const button = chip.closest('button')
-    expect(button?.getAttribute('aria-pressed')).toBe('false')
-    if (button !== null) fireEvent.click(button)
-    expect(onToggleNewSince).toHaveBeenCalledTimes(1)
-  })
-
-  it('marks the chip pressed while the new-since view is on', () => {
-    render(
-      <QueueHeader
-        t={t}
-        counts={{ needsYou: 1, review: 0 }}
-        newSinceCount={2}
-        newSinceActive
-        onToggleNewSince={vi.fn()}
-        onRefresh={vi.fn()}
-      />,
-    )
-    const button = screen.getByText(t('contract.newSince.chip')).closest('button')
-    expect(button?.getAttribute('aria-pressed')).toBe('true')
+    // Counts belong to the section strip and narrowing to the filter band, so
+    // the bar cannot compete with a toolbar for the same line.
+    expect(screen.queryByText(t('page.count.needsYou.other', { count: 3 }))).toBeNull()
+    expect(screen.queryByRole('tablist')).toBeNull()
   })
 
   it('refreshes, and is disabled and busy while a read is in flight', () => {
     const onRefresh = vi.fn()
-    const { rerender } = render(
-      <QueueHeader t={t} counts={{ needsYou: 1, review: 0 }} onRefresh={onRefresh} />,
-    )
+    const { rerender } = render(<QueueHeader t={t} onRefresh={onRefresh} />)
     fireEvent.click(screen.getByRole('button', { name: t('controls.refresh.aria') }))
     expect(onRefresh).toHaveBeenCalledTimes(1)
 
-    rerender(
-      <QueueHeader t={t} counts={{ needsYou: 1, review: 0 }} onRefresh={onRefresh} refreshing />,
-    )
+    rerender(<QueueHeader t={t} onRefresh={onRefresh} refreshing />)
     const busy = screen.getByRole('button', { name: t('controls.refresh.aria') })
     expect(busy.hasAttribute('disabled')).toBe(true)
     expect(busy.getAttribute('aria-busy')).toBe('true')
-  })
-
-  it('renders the secondary History slot', () => {
-    render(
-      <QueueHeader
-        t={t}
-        counts={{ needsYou: 1, review: 0 }}
-        onRefresh={vi.fn()}
-        secondary={<a href="/history">History</a>}
-      />,
-    )
-    expect(screen.getByRole('link', { name: 'History' })).toBeTruthy()
   })
 })
 
@@ -214,6 +144,32 @@ describe('FilterBar menus', () => {
         value: t('contract.sort.newest'),
       }),
     })).toBeTruthy()
+  })
+
+  it('states each trigger\'s current value on the trigger itself', () => {
+    renderFilters(
+      { workspace: 'w1', sessionId: 'session-1' },
+      { groupBy: 'workspace', sort: 'newest' },
+    )
+    const filterText = screen.getByRole('button', {
+      name: t('controls.menuAria', {
+        label: t('controls.filter.placeholder'),
+        value: ['Hookshot', 'dsh-highlights review'].join(' · '),
+      }),
+    }).textContent
+    expect(filterText).toContain('Hookshot')
+    expect(screen.getByRole('button', {
+      name: t('controls.menuAria', {
+        label: t('controls.groupBy'),
+        value: t('controls.groupBy.workspace'),
+      }),
+    }).textContent).toContain(t('controls.groupBy.workspace'))
+    expect(screen.getByRole('button', {
+      name: t('controls.menuAria', {
+        label: t('contract.sort.label'),
+        value: t('contract.sort.newest'),
+      }),
+    }).textContent).toContain(t('contract.sort.newest'))
   })
 
   it('names an unfiltered band with the neutral value', () => {

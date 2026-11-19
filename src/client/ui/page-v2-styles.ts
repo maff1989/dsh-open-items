@@ -30,27 +30,17 @@ export const PAGE_V2_STYLES = `
   padding: calc(var(--dsh-frame-top-clearance, 0px) + 20px) clamp(16px, 3vw, 32px) 0;
   width: 100%;
 }
-.dsh-oi-v2sections {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.dsh-oi-v2headingRow {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  justify-content: space-between;
+.dsh-oi-v2sectionStrip {
+  margin-block-start: 2px;
+  max-width: 520px;
   min-width: 0;
 }
-.dsh-oi-v2sectionTitle {
-  color: var(--dsw-alias-label-primary);
-  font: var(--dsw-font-s-14);
-  font-weight: 500;
-  margin: 0;
+.dsh-oi-v2tabCount {
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xxs-12);
+  margin-inline-start: 6px;
 }
-.dsh-oi-v2chips {
+.dsh-oi-v2scopeChips {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
@@ -59,6 +49,17 @@ export const PAGE_V2_STYLES = `
 }
 .dsh-oi-v2chip {
   flex: none;
+}
+.dsh-oi-v2srOnly {
+  border: 0;
+  clip: rect(0 0 0 0);
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
 }
 .dsh-oi-v2viewMeta {
   color: var(--dsw-alias-label-tertiary);
@@ -80,11 +81,6 @@ export const PAGE_V2_STYLES = `
 .dsh-oi-v2notice {
   flex: none;
   min-width: 0;
-}
-.dsh-oi-v2refreshing {
-  color: var(--dsw-alias-label-tertiary);
-  font: var(--dsw-font-xxs-12);
-  margin: 0;
 }
 .dsh-oi-v2body {
   display: grid;
@@ -311,6 +307,11 @@ export const PAGE_V2_STYLES = `
 @container dsh-oi-v2page (max-width: 640px) {
   .dsh-oi-v2rowCheck {
     opacity: 1;
+  }
+}
+@container dsh-oi-v2page (max-width: 420px) {
+  .dsh-oi-v2tabCount {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

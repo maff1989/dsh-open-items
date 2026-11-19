@@ -50,6 +50,7 @@ export const en = {
   'settings.pointer': 'Find capture preferences under Settings → Open items capture.',
 
   // Page header ---------------------------------------------------------------
+  'sections.aria': 'Sections',
   'page.title': 'Open items',
   'page.count.needsYou.one': '{count} waiting',
   'page.count.needsYou.other': '{count} waiting',
@@ -685,6 +686,7 @@ export const zh = {
   'settings.conflict': '“{row}”已在别处更改——已显示当前值。',
   'settings.pointer': '可在“设置 → 待处理事项捕获”中找到这些捕获偏好。',
 
+  'sections.aria': '分区',
   'page.title': '待处理事项',
   'page.count.needsYou.one': '{count} 项等待处理',
   'page.count.needsYou.other': '{count} 项等待处理',

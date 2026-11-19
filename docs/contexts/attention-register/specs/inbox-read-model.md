@@ -106,7 +106,7 @@ the terms this spec relies on, with the sense it gives them.
 ## Constraints
 
 - **One predicate, used everywhere.** The Needs-you population, the needs-you count, session
-  rows, workspace rows and the page title all use the single rule in the definition. A second
+  rows, workspace rows and the page's section labels all use the single rule in the definition. A second
   predicate anywhere — a "minor" variant, a per-surface rule, a different severity cut — is a
   defect even if it produces the same number for a given fixture set.
 - **Counts are computed before filtering.** Every count that has a record rule is computed over

@@ -279,20 +279,14 @@ export const QUEUE_COMPONENT_STYLES = `
   margin: 0;
 }
 
-/* One page header band: title, the actionable counts, the new-since chip, the
-   refresh action and a slot for History/Settings. */
+/* One page bar: the page title and the refresh action. Section navigation and
+   the actionable counts live in the section strip; the filter band owns the
+   view narrowing. */
 .dsh-oi-qheader {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
   gap: 8px 12px;
-  min-width: 0;
-}
-.dsh-oi-qheaderHeading {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 10px;
   min-width: 0;
 }
 .dsh-oi-qheaderTitle {
@@ -301,25 +295,11 @@ export const QUEUE_COMPONENT_STYLES = `
   font-weight: 500;
   margin: 0;
 }
-.dsh-oi-qheaderCounts {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.dsh-oi-qheaderChip {
-  flex: none;
-}
 .dsh-oi-qheaderTools {
   align-items: center;
   display: flex;
   gap: 8px;
   margin-inline-start: auto;
-}
-.dsh-oi-qheaderSecondary {
-  align-items: center;
-  display: flex;
-  gap: 8px;
 }
 
 /* One filter band: search with its scope copy, the facet menu, group by, sort
@@ -359,6 +339,9 @@ export const QUEUE_COMPONENT_STYLES = `
 }
 .dsh-oi-qfiltersTrigger {
   flex: none;
+}
+.dsh-oi-qfiltersValue {
+  color: var(--dsw-alias-label-tertiary);
 }
 .dsh-oi-qfiltersClear {
   flex: none;

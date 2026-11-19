@@ -102,6 +102,11 @@ function renderPage(
   return render(<QueuePageV2 {...props} />)
 }
 
+/** One section-strip tab by its visible label; its name may carry the count. */
+function sectionTab(name: string): HTMLElement {
+  return screen.getByRole('tab', { name: new RegExp(name, 'u') })
+}
+
 /** Complete the pending section read for one tab. */
 function markRead(inbox: FakeInbox, tab: string): void {
   inbox.set({ ...inbox.source.getSnapshot(), readKey: tab })
@@ -386,7 +391,7 @@ describe('sections', () => {
     const page = createPageStore()
     renderPage(inbox, page, { candidates: fakeCandidates() })
 
-    fireEvent.click(screen.getByRole('button', { name: t('contract.section.review') }))
+    fireEvent.click(sectionTab(t('contract.section.review')))
     expect(page.getSnapshot().filters.tab).toBe('candidates')
     markRead(inbox, 'candidates')
     await waitFor(() => {
@@ -394,9 +399,9 @@ describe('sections', () => {
     })
     expect(screen.getByRole('button', { name: t('candidate.action.promote') })).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: t('contract.section.history') }))
+    fireEvent.click(sectionTab(t('contract.section.history')))
     expect(page.getSnapshot().filters.tab).toBe('resolved')
-    expect(screen.getByRole('heading', { name: t('contract.section.history') })).toBeTruthy()
+    expect(sectionTab(t('contract.section.history')).getAttribute('aria-selected')).toBe('true')
     // The reused register explains its absence honestly in a composition that
     // does not inject the register store.
     expect(screen.getByText(t('register.error.unavailable.title'))).toBeTruthy()
@@ -414,7 +419,7 @@ describe('sections', () => {
     const page = createPageStore()
     renderPage(inbox, page)
 
-    expect(screen.getByRole('heading', { name: t('tabs.needsYou') })).toBeTruthy()
+    expect(sectionTab(t('tabs.needsYou')).getAttribute('aria-selected')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: t('page.count.snoozed.one', { count: 1 }) }))
     expect(page.getSnapshot().filters.tab).toBe('snoozed')
     markRead(inbox, 'snoozed')
@@ -423,7 +428,7 @@ describe('sections', () => {
     })
     expect(screen.getByText(/Wakes/u)).toBeTruthy()
     // Still the Needs-you frame, not a fourth section.
-    expect(screen.getByRole('heading', { name: t('tabs.needsYou') })).toBeTruthy()
+    expect(sectionTab(t('tabs.needsYou')).getAttribute('aria-selected')).toBe('true')
   })
 })
 
@@ -480,8 +485,11 @@ describe('one filter band', () => {
 
     expect(renderedRowTitles()).toEqual(['Newer', 'Older'])
     expect(screen.getByRole('button', { name: `${t('contract.sort.label')}: ${t('contract.sort.newest')}` })).toBeTruthy()
-    // The visible heading meta and the polite live region both state the order.
-    expect(screen.getAllByText(/Sort: Newest/u).length).toBeGreaterThan(0)
+    // The band's own trigger states the order; no second readout exists.
+    expect(screen.getByRole('button', {
+      name: `${t('contract.sort.label')}: ${t('contract.sort.newest')}`,
+    }).textContent).toContain(t('contract.sort.newest'))
+    expect(screen.queryByText(new RegExp(`${t('contract.sort.label')}: ${t('contract.sort.newest')} ·`, 'u'))).toBeNull()
   })
 
   it('narrows by kind and names the extra filter beside the standard scope line', () => {
@@ -500,18 +508,21 @@ describe('one filter band', () => {
     expect(screen.getByText(t('page.count.needsYou.other', { count: 2 }))).toBeTruthy()
   })
 
-  it('toggles the new-since view from the header chip without moving the counts', () => {
+  it('toggles the new-since view from its filter-band chip without moving the counts', () => {
     const fresh = makeItem({ id: 'fresh', title: 'Fresh item', firstSeenAt: 3_000 })
     const old = makeItem({ id: 'old', title: 'Old item', firstSeenAt: 1_000 })
     const snapshot = makeSnapshot([fresh, old], { counts: countsOf({ needsYou: 2, newSinceLastVisit: 1 }) })
     const page = createPageStore()
     renderPage(new FakeInbox(readyState(snapshot)), page, { lastVisit: () => 2_000 })
 
-    fireEvent.click(screen.getByRole('button', { name: t('contract.newSince.chip') }))
+    const chip = screen.getByRole('button', { name: t('contract.newSince.chip') })
+    expect(chip.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(chip)
     expect(page.getSnapshot().filters.newSince).toBe(2_000)
     expect(renderedRowTitles()).toEqual(['Fresh item'])
     expect(screen.getByText(t('page.count.needsYou.other', { count: 2 }))).toBeTruthy()
     expect(screen.getAllByText(/new since last visit/u).length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: t('contract.newSince.chip') }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('groups by workspace independently of the active filters', () => {

@@ -4,8 +4,8 @@
  *
  * The band is deliberately not a second toolbar: it wraps at any width (a
  * 300 px container puts the search on its own line), and every control states
- * its current value in its accessible name, so a narrowed list is audible and
- * not only visible. The scope line under the controls comes from the copy
+ * its current value in its accessible name and on the trigger, so a narrowed
+ * list is audible and the view state is readable without opening a menu. The scope line under the controls comes from the copy
  * contract (`scopeText`, `searchScopeText`), which is also where the honest
  * search-scope claim lives: a client that cannot search the whole population
  * says so instead of implying it.
@@ -309,6 +309,7 @@ export function FilterBar(props: FilterBarProps): ReactNode {
               }}
             >
               {t('controls.filter.placeholder')}
+              <span className="dsh-oi-qfiltersValue">{' · '}{facetSummary}</span>
               <IconChevronDownOutlineRegular size={12} />
             </Button>
           )}
@@ -337,6 +338,7 @@ export function FilterBar(props: FilterBarProps): ReactNode {
               }}
             >
               {t('controls.groupBy')}
+              <span className="dsh-oi-qfiltersValue">{' · '}{groupValue}</span>
               <IconChevronDownOutlineRegular size={12} />
             </Button>
           )}
@@ -365,6 +367,7 @@ export function FilterBar(props: FilterBarProps): ReactNode {
               }}
             >
               {sortLabelText(t)}
+              <span className="dsh-oi-qfiltersValue">{' · '}{sortText(t, sort)}</span>
               <IconChevronDownOutlineRegular size={12} />
             </Button>
           )}

@@ -103,14 +103,16 @@ spec relies on:
 
 ## Constraints
 
-- **Global counts, one Needs-you predicate.** The page head states exactly two actionable counts —
-  Needs you and Review — and hides a zero count rather than rendering it as zero. Every
+- **Global counts, one Needs-you predicate.** The section strip states exactly two actionable
+  counts — Needs you and Review — on the sections they describe, and hides a zero count rather than
+  rendering it as zero. Every
   Needs-you number (badge, navigation label, group count) comes from the one published predicate;
   the Review count is its own count and is never folded into Needs you. Filters, grouping,
   search, session scope and paging never change the counts, and facet and group counts describe what
   they group and sum consistently with their section.
-- **Newness and count are separate signals.** The dot is "new since your last visit"; the page title
-  badge is the global Needs-you count; a row's mark is "first seen at or after the last visit".
+- **Newness and count are separate signals.** The dot is "new since your last visit"; the
+  Needs-you section label carries the global Needs-you count; a row's mark is "first seen at or
+  after the last visit".
   Opening the page advances the visit marker once and freezes the row marks for that visit.
 - **Ordering is deterministic.** The default Needs-you queue is the flat urgency order: blocking
   items first, then severity ascending, then longest waiting, then item id. An explicit sort
@@ -200,7 +202,7 @@ the last read time, and filters returnable exactly as left.
 
 1. As a user, I want a cross-session list of what is waiting on me, in priority order and naming the
    conversation that raised each item, so that I can triage without opening every chat.
-2. As a user, I want the page-title count and the navigation label to state one consistent number,
+2. As a user, I want the section-strip count and the navigation label to state one consistent number,
    so that I can believe it.
 3. As a user, I want to group the same list by workspace, so that I can answer "what does this
    project owe me?" without a second page.
@@ -233,8 +235,8 @@ Given an install whose register holds
 When  the user opens Open items from the navigation row
 Then  the page shows Needs you selected in the default flat urgency order
       rows are A then B in one list, each naming the session that raised it, and C is collapsed under FYI
-      the head states exactly two actionable counts: 2 waiting (Needs you) and no Review badge,
-      because a zero count is hidden rather than shown as zero
+      the section strip states each section's actionable count: Needs you 2 waiting, and no Review
+      count, because a zero count is hidden rather than shown as zero
       the navigation dot has cleared and the navigation label carries the same Needs-you count
 ```
 
@@ -243,7 +245,7 @@ Given the page is open on Needs you with 2 waiting, and the register also holds
       item G: structural, blocker, severity 2, snoozed until two hours from now, session "dsh-highlights"
 When  the user turns on the Snoozed filter
 Then  the list is re-read for snoozed states and shows item G with the time it wakes
-      the page title's Needs-you badge still shows 2 waiting
+      the Needs-you section label still shows 2 waiting
 ```
 
 ### Story 2 — one consistent number
@@ -252,9 +254,9 @@ Then  the list is re-read for snoozed states and shows item G with the time it w
 Given the page is open on Needs you and the count badge shows 2 waiting
 When  the user types "pnpm" into the list search field
 Then  the list shows only rows whose title, body, session title or workspace title contains "pnpm"
-      the page-title Needs-you badge still shows 2 waiting
+      the Needs-you section label still shows 2 waiting
       the workspace facet's counts describe the searched section — a zero-count workspace stays at
-      zero — while the page-title Needs-you badge still shows 2 waiting
+      zero — while the Needs-you section label still shows 2 waiting
 ```
 
 ### Story 3 — the workspace lens
@@ -390,9 +392,10 @@ Then  100 rows are listed with no duplicated item ids and in the same global ord
   History's Archive period shows the archived retention class; the archived live-item state has a
   read-model filter but no page control yet. A section is still a lifecycle partition, never a
   separate store.
-- **The dot means newness and the page title carries the number.** The dot answers "is there
-  anything for me?" and clears on a visit; the count has one readable seat. The watermark advances
-  only when the page opens, so an app left open keeps a truthful dot.
+- **The dot means newness and the section strip carries the number.** The dot answers "is there
+  anything for me?" and clears on a visit; each count sits on the tab of the section it describes,
+  so a number and its owner are one object. The watermark advances only when the page opens, so an
+  app left open keeps a truthful dot.
 - **The workspace lens is the project question, and Ungrouped is first-class.** Session grouping is
   the default because the conversation is the context the user already has; the workspace lens is a
   mode of the same page, so no second route or navigation entry is needed. Ownership by workspace

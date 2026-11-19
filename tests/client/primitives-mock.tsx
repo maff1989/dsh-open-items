@@ -66,10 +66,12 @@ export function Tag({ tone, className = '', children }: { tone?: string; classNa
   return createElement('span', { className }, children)
 }
 
-/** Selectable capsule (the real `Pill`): button with `aria-pressed`. */
+/** Selectable capsule: the real `Pill` forwards its props and derives no state,
+    so a pressed toggle must pass `aria-pressed` itself. */
 export const Pill = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { active?: boolean }>(
   function Pill({ active, className = '', children, ...rest }, ref) {
-    return createElement('button', { ...rest, ref, type: rest.type ?? 'button', className, 'aria-pressed': active }, children)
+    void active
+    return createElement('button', { ...rest, ref, type: rest.type ?? 'button', className }, children)
   },
 )
 Pill.displayName = 'Pill'
