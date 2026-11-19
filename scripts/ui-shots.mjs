@@ -116,6 +116,8 @@ const VARIANTS = {
     { suffix: '-empty', state: 'empty' },
     { suffix: '-review', state: 'review' },
     { suffix: '-review-expanded', state: 'review-expanded' },
+    { suffix: '-review-selected', state: 'review-selected' },
+    { suffix: '-review-plan', state: 'review-plan' },
   ],
   card: [
     { suffix: '', state: undefined },

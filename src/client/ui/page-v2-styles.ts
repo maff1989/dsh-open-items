@@ -40,6 +40,11 @@ export const PAGE_V2_STYLES = `
   font: var(--dsw-font-xxs-12);
   margin-inline-start: 6px;
 }
+.dsh-oi-v2caption {
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xxs-12);
+  margin: 0;
+}
 .dsh-oi-v2scopeChips {
   align-items: center;
   display: flex;

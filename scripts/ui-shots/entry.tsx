@@ -621,7 +621,6 @@ function ReviewScenario(): ReactNode {
               now={NOW}
               kind={candidate.kind}
               onSelect={noop}
-              onKindChange={noop}
               onPromote={noop}
               onSuppress={noop}
             />
@@ -636,7 +635,6 @@ function ReviewScenario(): ReactNode {
               kind={second.kind}
               selected
               onSelect={noop}
-              onKindChange={noop}
               onPromote={noop}
               onSuppress={noop}
             />
@@ -651,7 +649,6 @@ function ReviewScenario(): ReactNode {
               kind={candidate.kind}
               pending
               onSelect={noop}
-              onKindChange={noop}
               onPromote={noop}
               onSuppress={noop}
             />
@@ -666,7 +663,6 @@ function ReviewScenario(): ReactNode {
               kind={candidate.kind}
               failure={{ retry: 'promote', message: 'The item register rejected the write.' }}
               onSelect={noop}
-              onKindChange={noop}
               onPromote={noop}
               onSuppress={noop}
               onRetry={noop}
@@ -681,7 +677,6 @@ function ReviewScenario(): ReactNode {
               now={NOW}
               kind={long.kind}
               onSelect={noop}
-              onKindChange={noop}
               onPromote={noop}
               onSuppress={noop}
             />
@@ -1257,9 +1252,14 @@ const PREVIEW_CANDIDATES: CandidateActions = {
  * (`review-expanded`).
  * @returns props of the real page.
  */
-function createPageProps(mode: 'default' | 'grouped' | 'empty' | 'review' | 'review-expanded'): InboxPageProps {
+function createPageProps(
+  mode: 'default' | 'grouped' | 'empty' | 'review' | 'review-expanded' | 'review-selected' | 'review-plan',
+): InboxPageProps {
   const empty = mode === 'empty'
-  const review = mode === 'review' || mode === 'review-expanded'
+  const review = mode === 'review'
+    || mode === 'review-expanded'
+    || mode === 'review-selected'
+    || mode === 'review-plan'
   const snapshot = empty
     ? EMPTY_PAGE_SNAPSHOT
     : review
@@ -1305,6 +1305,10 @@ function createPageProps(mode: 'default' | 'grouped' | 'empty' | 'review' | 'rev
       page.actions.toggleCollapsed(siblingCollapseKeyOf(candidateSiblingKeyOf(first)))
     }
   }
+  // The selected variants paint the decision pane itself: one prose suggestion
+  // and one plan aggregate (whose body repeats its quote as the first item).
+  if (mode === 'review-selected') page.actions.select(fixtureId(404))
+  if (mode === 'review-plan') page.actions.select(fixtureId(406))
   const sessionTitles = new Map(snapshot.sessions.map(row => [row.sessionId, row.title]))
   const injected: InboxPageInjected = {
     hooks: { snap: source },
@@ -1332,6 +1336,8 @@ const GROUPED_PAGE_PROPS = createPageProps('grouped')
 const EMPTY_PAGE_PROPS = createPageProps('empty')
 const REVIEW_PAGE_PROPS = createPageProps('review')
 const REVIEW_EXPANDED_PAGE_PROPS = createPageProps('review-expanded')
+const REVIEW_SELECTED_PAGE_PROPS = createPageProps('review-selected')
+const REVIEW_PLAN_PAGE_PROPS = createPageProps('review-plan')
 
 /**
  * `page`: the real Phase 4 page over the fake app face, inside the same harness
@@ -1350,7 +1356,11 @@ function PageScenario({ state }: { readonly state: string | undefined }): ReactN
         ? 'review'
         : state === 'review-expanded'
           ? 'review-expanded'
-          : 'default'
+          : state === 'review-selected'
+            ? 'review-selected'
+            : state === 'review-plan'
+              ? 'review-plan'
+              : 'default'
   const props = variant === 'empty'
     ? EMPTY_PAGE_PROPS
     : variant === 'grouped'
@@ -1359,7 +1369,11 @@ function PageScenario({ state }: { readonly state: string | undefined }): ReactN
         ? REVIEW_PAGE_PROPS
         : variant === 'review-expanded'
           ? REVIEW_EXPANDED_PAGE_PROPS
-          : PAGE_PROPS
+          : variant === 'review-selected'
+            ? REVIEW_SELECTED_PAGE_PROPS
+            : variant === 'review-plan'
+              ? REVIEW_PLAN_PAGE_PROPS
+              : PAGE_PROPS
   // R3's reason breakdown is a reader disclosure (closed by first render), and
   // the page owns that local state with no injected seam. The collapsed shot
   // opens it exactly as a click would, so the capture shows why the Host closed

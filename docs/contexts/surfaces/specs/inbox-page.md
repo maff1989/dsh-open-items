@@ -152,9 +152,10 @@ spec relies on:
   absolute timestamps appear locale-formatted in tooltips. Grouping, ordering and counts are pure
   functions of snapshot and page state.
 - **One detail at most per layout.** Wide: list plus independently scrolling detail. Medium: one
-  selected row expands in place. Narrow: a pushed detail page with a back control. Re-selecting the
-  open row closes it; selecting another replaces it. At 320 CSS px there is no horizontal scroll and
-  no clipped control.
+  selected row expands in place. Narrow: a pushed detail page with a back control. A pushed candidate
+  detail carries the confirm/refuse pair itself, because the row that normally carries it is not
+  rendered. Re-selecting the open row closes it; selecting another replaces it. At 320 CSS px there
+  is no horizontal scroll and no clipped control.
 - **State survives navigation.** The page unmounts when a session opens, so page state lives outside
   the page component and must return unchanged.
 - **Keyboard and accessibility.** The subset is next/previous/select/clear/send/snooze/dismiss plus
@@ -324,8 +325,9 @@ Given candidate H: inferred decision, tier candidate, state open, session "Mock 
 When  the user confirms H as "It's an item"
 Then  H leaves the Review list, the Review badge goes from 1 to 0, and H appears in Needs you
       as a structural item with severity 2 and blocking set
-      before the confirm, H's row showed the quote and its turn, and offered only the two candidate
-      controls — never an answer control
+      before the confirm, H's row previewed the quote and offered only the two candidate controls,
+      and H's detail stated the context, the source, the agent's options, the kind/title corrections
+      and what each answer does — never an answer control
 ```
 
 ### Story 6 — the page updates when I return
@@ -403,8 +405,12 @@ Then  100 rows are listed with no duplicated item ids and in the same global ord
   workspaces stay visible in the facet so "this project is clear" is readable; a removed workspace
   keeps its remembered title.
 - **One shared list/detail region and one answer form.** Rows scan; the detail owns the answer being
-  composed. This keeps "a row is a projection" true and renders the same item identically at every
-  width. Page state lives outside the component because the page unmounts when a session opens.
+  composed. A candidate's detail carries the labelled review sections — what is being asked, the
+  source, the agent's choices, the corrections and what each answer does — while the row keeps the
+  one-click pair at wide and medium widths; the pushed narrow detail carries the pair itself,
+  because the row is not on screen. This keeps "a row is a projection" true and renders the same
+  item identically at every width. Page state lives outside the component because the page unmounts
+  when a session opens.
 - **Candidates are review, not answers.** A candidate is confirmed or refused and its kind/title can
   be corrected first; it is never answerable as an item and never counted as Needs you before
   promotion. The quote and the inferred-at turn are part of the row contract, because a guess
@@ -460,7 +466,8 @@ Then  100 rows are listed with no duplicated item ids and in the same global ord
 
 - **The Review queue is cheap to clear.** Suggestions from the same session, turn and detector set
   collapse into one group row (2+ live members; singles stay individual) that expands to each member,
-  each individually correctable/promotable/suppressible. A group decision reports **per-item**
+  each individually correctable/promotable/suppressible: corrections live in the decision pane, the
+  row keeps the one-click pair. A group decision reports **per-item**
   results — partial failure names the rows that stayed — and never claims an aggregate success.
   Groups never form across sessions: cross-session duplicate summarisation remains a separate,
   deferred decision.

@@ -35,8 +35,8 @@ const IMAGE = /!\[([^\]]*)\]\([^)\s]*\)/gu
 const LINK = /\[([^\]]+)\]\([^)\s]*\)/gu
 /** ATX heading marker at the start of a line. */
 const HEADING = /^\s{0,3}#{1,6}\s+/u
-/** Bullet or ordered-list marker at the start of a line. */
-const BULLET = /^\s{0,3}(?:[-*+]|\d+[.)])\s+/u
+/** Bullet or ordered-list marker at the start of a line (`•` is the host folds' own marker). */
+const BULLET = /^\s{0,3}(?:[-*+•]|\d+[.)])\s+/u
 /** Blockquote marker at the start of a line. */
 const BLOCKQUOTE = /^\s{0,3}>\s?/u
 /** Balanced inline-code span, capturing the inner text. */

@@ -23,6 +23,9 @@ describe('toPlainText', () => {
   it('strips heading markers, bullet markers and ordered-list markers', () => {
     expect(toPlainText('## Decisions I need from you')).toBe('Decisions I need from you')
     expect(toPlainText('- keep the five colours')).toBe('keep the five colours')
+    // The host folds mark plan items with a literal bullet; it is a marker, not
+    // content, and its list must render as a list.
+    expect(toPlainText('• keep the five colours')).toBe('keep the five colours')
     expect(toPlainText('1. `git reflog expire` first')).toBe('git reflog expire first')
     expect(toPlainText('(b) two PRs')).toBe('(b) two PRs')
   })
@@ -87,6 +90,15 @@ describe('renderProseOf', () => {
     const { container } = render(<div>{renderProseOf('- **A** — one\n- **B** — two')}</div>)
     const items = [...container.querySelectorAll('li')]
     expect(items.map(item => item.textContent)).toEqual(['A — one', 'B — two'])
+  })
+
+  it('renders the host folds\' literal bullet as a list item too', () => {
+    const { container } = render(<div>{renderProseOf('• Wire the rescan interval\n• Update the CHANGELOG')}</div>)
+    const items = [...container.querySelectorAll('li')]
+    expect(items.map(item => item.textContent)).toEqual([
+      'Wire the rescan interval',
+      'Update the CHANGELOG',
+    ])
   })
 
   it('never injects HTML: markup arrives as escaped text, not elements', () => {

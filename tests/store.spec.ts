@@ -729,7 +729,7 @@ describe('candidate decay (Phase 6 R3)', () => {
       kind: 'decision',
       tier: 'candidate',
       severity: 2,
-      title: 'Plan left unfinished (2 items)',
+      title: 'Plan left unfinished',
       body: 'Two steps remain.',
       sessionId: 'session-1',
       detectorCode: 'todo/write:unfinished-plan',

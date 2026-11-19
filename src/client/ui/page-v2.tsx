@@ -13,7 +13,7 @@
  * The page owns its own responsive frame (`PAGE_V2_STYLES`, container queries):
  * wide (>=880 px) is list + independently scrolling detail, medium (640–879 px)
  * expands the selected row in place, narrow (<640 px) pushes the detail over the
- * list while the header counts and section context stay. The legacy page's small
+ * list while the section strip stays. The legacy page's small
  * attempt/outcome/auto-advance pieces are ported here deliberately rather than
  * imported, so the old module can be deleted without touching this one.
  *
@@ -96,6 +96,7 @@ import {
 import {
   AnswerForm,
   BulkBar,
+  CandidateDecision,
   FilterBar,
   GroupHeader,
   ItemDetail,
@@ -127,7 +128,13 @@ import {
   type AnswerAttempt,
 } from './answer/feedback'
 import { SuppressConfirm } from './answer/SuppressConfirm'
-import { candidateOptionsOf, isProseOrigin, titleOf } from './candidate'
+import {
+  candidateOptionsOf,
+  candidateProvenanceLines,
+  isProseOrigin,
+  supplementalBodyOf,
+  titleOf,
+} from './candidate'
 import { KIND_META } from './kind'
 import { toPlainText } from './prose-text'
 import { NO_REGISTER_SNAPSHOT, NO_REGISTER_SUBSCRIBE } from './register/contract'
@@ -313,15 +320,23 @@ function claimLineOf(t: PageTranslate, claim: OutcomeClaim): string {
   }
 }
 
-/** The correction a Review promote carries (the kind picker's choice wins). */
+/**
+ * The correction a Review promote carries: the chosen kind, the possibly edited
+ * title (empty edits fall back to the record's own), and the options the check
+ * captured, so a promotion cannot silently drop a correction.
+ */
 function promotePatchOf(
   item: OpenItemRecord,
   kind: OpenItemKind,
+  editedTitle?: string,
 ): { kind: OpenItemKind; title: string; options?: readonly string[] } {
   const options = candidateOptionsOf(item)
+  const title = editedTitle === undefined || editedTitle.trim() === ''
+    ? titleOf(item)
+    : editedTitle.trim()
   return {
     kind,
-    title: titleOf(item),
+    title,
     ...(options.length === 0 ? {} : { options }),
   }
 }
@@ -620,6 +635,7 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
   const [candidateBusy, setCandidateBusy] = useState<ReadonlySet<string>>(() => new Set())
   const [candidateFailures, setCandidateFailures] = useState<ReadonlyMap<string, CandidateFailure>>(() => new Map())
   const [candidateKinds, setCandidateKinds] = useState<ReadonlyMap<string, OpenItemKind>>(() => new Map())
+  const [candidateTitles, setCandidateTitles] = useState<ReadonlyMap<string, string>>(() => new Map())
   const [groupOutcomes, setGroupOutcomes] = useState<ReadonlyMap<string, ReviewGroupOutcome>>(() => new Map())
   const [groupBusy, setGroupBusy] = useState<ReadonlySet<string>>(() => new Set())
   const [suppressGroup, setSuppressGroup] = useState<CandidateSiblingGroup | undefined>(undefined)
@@ -1061,12 +1077,22 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
     })
     setCandidateBusy(previous => new Set(previous).add(item.id))
     const write = action === 'promote'
-      ? candidates.promote(item, promotePatchOf(item, candidateKinds.get(item.id) ?? item.kind))
+      ? candidates.promote(item, promotePatchOf(
+        item,
+        candidateKinds.get(item.id) ?? item.kind,
+        candidateTitles.get(item.id),
+      ))
       : candidates.suppress(item)
     void write.then((result) => {
       if (result.ok) {
         diagnosticsStore?.record(action === 'promote' ? 'review.promoted' : 'review.suppressed')
         setCandidateKinds((previous) => {
+          if (!previous.has(item.id)) return previous
+          const next = new Map(previous)
+          next.delete(item.id)
+          return next
+        })
+        setCandidateTitles((previous) => {
           if (!previous.has(item.id)) return previous
           const next = new Map(previous)
           next.delete(item.id)
@@ -1088,7 +1114,7 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
         return next
       })
     })
-  }, [advanceFrom, candidateKinds, diagnosticsStore, props.candidates])
+  }, [advanceFrom, candidateKinds, candidateTitles, diagnosticsStore, props.candidates])
 
   // ---- Group decisions over one sibling set -------------------------------
   // R2: one decision can apply to a whole sibling set, but the result is always
@@ -1131,7 +1157,11 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
           // confirmations must not mean N inbox reads.
           const result = await candidates.promoteMany(group.items.map(item => ({
             item,
-            patch: promotePatchOf(item, candidateKinds.get(item.id) ?? item.kind),
+            patch: promotePatchOf(
+              item,
+              candidateKinds.get(item.id) ?? item.kind,
+              candidateTitles.get(item.id),
+            ),
           })))
           done = result.confirmed
           // One counter per landed decision; a refused row is not a promotion.
@@ -1582,21 +1612,71 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
   }, [page])
 
   // ---- Detail rendering ----------------------------------------------------
+  /**
+   * The Review decision pane.
+   *
+   * The candidate's own words move into labelled sections: the body loses the
+   * lines the quote and the title already state, and the pane carries the
+   * source, the agent's choices, the corrections and the consequences. The
+   * detail stays read-only — confirming and refusing are the candidate controls
+   * — and the pair appears in the pane only in the pushed layout, where the row
+   * that normally carries it is off screen.
+   */
   const renderCandidateDetail = (item: OpenItemRecord, escape: 'close' | 'back' | 'none'): ReactNode => {
     const sessionTitle = sessionLabelOf(t, item, sessionTitleOf)
     // A prose candidate's body is the detector's boilerplate, not item content;
-    // project it away for this read-only seat (the legacy detail's rule).
-    const detailItem = isProseOrigin(item) ? { ...item, body: '' } : item
+    // a plan aggregate's body repeats the quote as its first item.
+    const paneItem = {
+      ...item,
+      body: isProseOrigin(item) ? '' : supplementalBodyOf(item),
+      quote: undefined,
+    }
+    const failure = candidateFailures.get(item.id)
     return (
       <ItemDetail
         t={t}
-        item={detailItem}
+        item={paneItem}
         now={now}
         sessionTitle={sessionTitle}
         readOnly
-        {...(props.openSession === undefined ? {} : { onOpenSession: () => { props.openSession?.(item.source.sessionId) } })}
         {...(escape === 'close' ? { onClose: () => { page.actions.select(null) } } : {})}
         {...(escape === 'back' ? { onBack: () => { page.actions.select(null) } } : {})}
+        decisionForm={(
+          <CandidateDecision
+            key={item.id}
+            t={t}
+            item={item}
+            kind={candidateKinds.get(item.id) ?? item.kind}
+            title={candidateTitles.get(item.id) ?? titleOf(item)}
+            decisions={escape === 'back'}
+            unavailable={props.candidates === undefined}
+            pending={candidateBusy.has(item.id)}
+            {...(failure === undefined ? {} : { failure })}
+            onKindChange={(next) => {
+              setCandidateKinds(previous => new Map(previous).set(item.id, next))
+            }}
+            onTitleChange={(next) => {
+              setCandidateTitles(previous => new Map(previous).set(item.id, next))
+            }}
+            onTitleCancel={() => {
+              setCandidateTitles((previous) => {
+                if (!previous.has(item.id)) return previous
+                const next = new Map(previous)
+                next.delete(item.id)
+                return next
+              })
+            }}
+            onPromote={() => { runCandidate(item, 'promote') }}
+            onSuppress={() => { setConfirmSuppressId(item.id) }}
+            onRetry={(retry) => {
+              if (retry === 'promote') runCandidate(item, 'promote')
+              else setConfirmSuppressId(item.id)
+            }}
+            {...(props.openSession === undefined
+              ? {}
+              : { onOpenSession: () => { props.openSession?.(item.source.sessionId) } })}
+          />
+        )}
       />
     )
   }
@@ -1741,16 +1821,26 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
     )
   }
 
-  const renderEmptyDetail = (): ReactNode => (
-    <div className="dsh-oi-v2detailEmpty">
-      <p className="dsh-oi-v2detailEmptyTitle">
-        {cleared ? t('detail.handled.title') : t('detail.empty.title')}
-      </p>
-      <p className="dsh-oi-v2detailEmptyBody">
-        {cleared ? t('detail.handled.body') : t('detail.empty.body')}
-      </p>
-    </div>
-  )
+  const renderEmptyDetail = (): ReactNode => {
+    if (!cleared && frame === 'review') {
+      return (
+        <div className="dsh-oi-v2detailEmpty">
+          <p className="dsh-oi-v2detailEmptyTitle">{t('review.pane.empty.title')}</p>
+          <p className="dsh-oi-v2detailEmptyBody">{t('review.pane.empty.body')}</p>
+        </div>
+      )
+    }
+    return (
+      <div className="dsh-oi-v2detailEmpty">
+        <p className="dsh-oi-v2detailEmptyTitle">
+          {cleared ? t('detail.handled.title') : t('detail.empty.title')}
+        </p>
+        <p className="dsh-oi-v2detailEmptyBody">
+          {cleared ? t('detail.handled.body') : t('detail.empty.body')}
+        </p>
+      </div>
+    )
+  }
 
   const renderResolvedDetail = (): ReactNode => {
     if (resolvedSelected !== undefined && registerDetailHandlers !== undefined) {
@@ -1861,7 +1951,7 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
     )
   }
 
-  const renderReviewRow = (item: OpenItemRecord, hideProvenance = false): ReactNode => {
+  const renderReviewRow = (item: OpenItemRecord): ReactNode => {
     const mediumExpandable = layout === 'medium' && item.id === viewState.selectedId
     return (
       <Fragment key={item.id}>
@@ -1872,14 +1962,10 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
           selected={item.id === viewState.selectedId}
           onSelect={selectRow}
           kind={candidateKinds.get(item.id) ?? item.kind}
-          inferred={isProseOrigin(item)}
-          onKindChange={(next) => {
-            setCandidateKinds(previous => new Map(previous).set(item.id, next))
-          }}
           onPromote={() => { runCandidate(item, 'promote') }}
           onSuppress={() => { setConfirmSuppressId(item.id) }}
           pending={candidateBusy.has(item.id)}
-          hideProvenance={hideProvenance}
+          unavailable={props.candidates === undefined}
           {...(candidateFailures.get(item.id) === undefined
             ? {}
             : { failure: candidateFailures.get(item.id) as CandidateFailure })}
@@ -1915,9 +2001,9 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
     const contentId = siblingContentIdOf(group.key)
     const count = group.items.length
     const title = reviewGroupTitle(t, group)
-    const gate = group.turn === undefined
-      ? t('candidate.evidence.gate')
-      : t('candidate.evidence.gateTurn', { turn: group.turn })
+    const provenance = group.items[0] === undefined
+      ? []
+      : candidateProvenanceLines(t, group.items[0])
     // A result is shown only for the exact set it covered: a row promoted
     // individually later must not leave an old "2 of 4" over a changed group.
     const recorded = groupOutcomes.get(group.key)
@@ -1977,8 +2063,9 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
             </Button>
           </div>
         </div>
-        <p className="dsh-oi-v2reviewGroupWhy">{gate}</p>
-        <p className="dsh-oi-v2reviewGroupWhy">{t('candidate.evidence.detail')}</p>
+        {provenance.map(line => (
+          <p className="dsh-oi-v2reviewGroupWhy" key={line}>{line}</p>
+        ))}
         {unavailable && <p className="dsh-oi-v2reviewGroupWhy">{t('candidate.unavailable')}</p>}
         {busy && outcome === undefined && (
           <p className="dsh-oi-v2reviewGroupPending">{t('candidate.action.pending')}</p>
@@ -2006,7 +2093,7 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
             without teardown. Hidden rows leave the accessibility and keyboard
             orders (the visible-row projection filters them too). */}
         <ul className="dsh-oi-v2groupRows dsh-oi-v2reviewGroupRows" id={contentId} hidden={!open}>
-          {group.items.map(item => renderReviewRow(item, true))}
+          {group.items.map(item => renderReviewRow(item))}
         </ul>
       </li>
     )
@@ -2526,6 +2613,11 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
 
   const renderList = (): ReactNode => (
     <>
+      {frame === 'review' && view.counts.candidates > 0 && (
+        <p className="dsh-oi-v2caption">
+          {t('candidates.caption', { count: view.counts.candidates })}
+        </p>
+      )}
       {filters.tab === 'needs-you' && view.awaiting > 0 && (
         <p className="dsh-oi-v2awaiting" role="status">
           <span>{t(view.awaiting === 1 ? 'needsYou.awaiting.one' : 'needsYou.awaiting.other', { count: view.awaiting })}</span>

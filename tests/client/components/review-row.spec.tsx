@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 /**
- * ReviewRow: the review projection — evidence, inferred kind and the two
- * confirm actions.
+ * ReviewRow: the review projection — a quote preview, the inferred kind and the
+ * two confirm actions.
  *
- * Proves the quote and the why-suggested lines, the inferred kind with its
- * picker, "It's an item" / "Not an item" with their pending and disabled
- * states, the failure slot with its retry, and that no answer form appears on
- * the row.
+ * Proves the quote preview, the inferred kind chip (corrections live in the
+ * pane), "It's an item" / "Not an item" with their pending, disabled and
+ * unavailable states, the failure slot with its retry, that no answer form
+ * appears on the row, and that provenance/consequences stay in the pane.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -66,7 +66,6 @@ function reviewProps(): ReviewRowProps {
     now: NOW,
     kind: 'decision',
     onSelect: vi.fn(),
-    onKindChange: vi.fn(),
     onPromote: vi.fn(),
     onSuppress: vi.fn(),
   }
@@ -82,18 +81,28 @@ function renderReview(overrides: Partial<ReviewRowProps> = {}): ReturnType<typeo
 }
 
 describe('ReviewRow evidence', () => {
-  it('renders the distinct quote, the turn it was inferred in and the why-suggested lines', () => {
+  it('renders the distinct quote as the row preview', () => {
     renderReview()
     const quote = screen.getByText(QUOTE)
     expect(quote.tagName).toBe('BLOCKQUOTE')
     expect(quote.className).toContain('dsh-oi-qreviewQuote')
-    expect(screen.getByText(t('candidate.evidence.gateTurn', { turn: 4 }))).toBeTruthy()
-    expect(screen.getByText(t('candidate.evidence.detail'))).toBeTruthy()
   })
 
-  it('states the end-of-turn gate when the record has no turn', () => {
-    renderReview({ item: makeCandidate({ source: { sessionId: 'session-1' } }) })
-    expect(screen.getByText(t('candidate.evidence.gate'))).toBeTruthy()
+  it('leaves provenance and consequences to the decision pane', () => {
+    renderReview()
+    // The row is a queue card; printing the same detector sentence and the
+    // refusal consequence on every row was the duplication the pane now owns.
+    expect(screen.queryByText(t('candidate.evidence.gateTurn', { turn: 4 }))).toBeNull()
+    expect(screen.queryByText(t('candidate.evidence.gate'))).toBeNull()
+    expect(screen.queryByText(t('candidate.evidence.detail'))).toBeNull()
+    expect(screen.queryByText(t('candidate.suppress.body'))).toBeNull()
+  })
+
+  it('states an absent write seam and disables both decisions', () => {
+    renderReview({ unavailable: true })
+    expect(screen.getByText(t('candidate.unavailable'))).toBeTruthy()
+    expect(screen.getByRole('button', { name: t('candidate.action.promote') })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: t('candidate.action.suppress') })).toHaveProperty('disabled', true)
   })
 
   it('renders the scan line through the shared row, with the session and chip', () => {
@@ -105,19 +114,14 @@ describe('ReviewRow evidence', () => {
 })
 
 describe('ReviewRow kind', () => {
-  it('marks the inferred kind and offers the picker with its accessible name', () => {
-    const onKindChange = vi.fn()
-    const { container } = renderReview({ onKindChange })
+  it('shows the inferred kind as a read-only chip; the pane owns the correction', () => {
+    const { container } = renderReview()
     const chip = container.querySelector('.dsh-oi-kindTag')
     expect(chip?.textContent).toContain('Decision')
     expect(chip?.textContent).toContain(t('candidate.kind.inferred'))
-    const picker = screen.getByRole('button', {
+    expect(screen.queryByRole('button', {
       name: t('candidate.kind.choose', { title: 'Keep 5 colours or 3?' }),
-    })
-    expect(picker.getAttribute('aria-haspopup')).toBe('menu')
-    fireEvent.click(picker)
-    fireEvent.click(screen.getByRole('menuitem', { name: t('kind.task') }))
-    expect(onKindChange).toHaveBeenCalledWith('task')
+    })).toBeNull()
   })
 
   it('drops the inferred qualifier for a kind the reader already set', () => {
@@ -144,9 +148,6 @@ describe('ReviewRow actions', () => {
     for (const name of [t('candidate.action.promote'), t('candidate.action.suppress')] as const) {
       expect(screen.getByRole('button', { name }).hasAttribute('disabled')).toBe(true)
     }
-    expect(screen.getByRole('button', {
-      name: t('candidate.kind.choose', { title: 'Keep 5 colours or 3?' }),
-    }).hasAttribute('disabled')).toBe(true)
     expect(screen.getByRole('status').textContent).toContain(t('candidate.action.pending'))
   })
 

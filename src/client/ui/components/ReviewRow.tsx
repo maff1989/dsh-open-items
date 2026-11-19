@@ -1,12 +1,15 @@
 /**
- * One review row: the evidence a suggestion was inferred from, the kind it was
- * inferred as, and the two decisions that settle it — **It's an item** or
- * **Not an item**.
+ * One review row: the suggestion as a scannable queue card — its kind, title,
+ * a short quote preview and the two one-click decisions that settle it,
+ * **It's an item** or **Not an item**.
  *
  * This is the review projection of the shared scan row, not a second row
  * implementation: the interior header *is* `QueueRow` with `variant="review"`,
- * and the review-only parts sit below it (the quote, the why-suggested lines,
- * the kind picker and the confirm actions). A review row never carries an
+ * and the review-only parts sit below it (the quote preview and the confirm
+ * actions). Provenance, the full source, the agent's options,
+ * the kind/title corrections and the consequences belong to the decision pane
+ * the row selects, so the two never print the same claim twice and no control
+ * appears twice in one view. A review row never carries an
  * answer form: the only writes are promote and suppress, each one click, and a
  * refused write stays readable on the row with its retry.
  *
@@ -24,7 +27,7 @@ import type { CandidateFailure } from '../../data/candidate-actions'
 import { actionText } from '../../data/copy-contract'
 import type { PageTranslate, SessionTitleResolver } from '../../format'
 import { distinctQuoteOf } from '../candidate'
-import { KIND_META, KindChip, KindPicker } from '../kind'
+import { KIND_META, KindChip } from '../kind'
 import { toPlainText } from '../prose-text'
 import { QueueRow } from './QueueRow'
 
@@ -40,12 +43,10 @@ export interface ReviewRowProps {
   readonly selected?: boolean
   /** Selection hook, forwarded to the scan line. */
   readonly onSelect: (itemId: string) => void
-  /** The kind the promote write would use (already corrected, if it was). */
+  /** The kind the promote write would use (already corrected in the pane, if it was). */
   readonly kind: OpenItemKind
   /** The kind is the end-of-turn check's guess (default true). */
   readonly inferred?: boolean
-  /** Correct the kind before confirming. */
-  readonly onKindChange: (kind: OpenItemKind) => void
   /** Confirm the suggestion as a structural item ("It's an item"). */
   readonly onPromote: () => void
   /** Dismiss the suggestion and remember it is not an item ("Not an item"). */
@@ -60,12 +61,8 @@ export interface ReviewRowProps {
   readonly expandableId?: string
   /** The record is inside the last-visit window. */
   readonly isNew?: boolean
-  /**
-   * Suppress the two generic provenance lines. A sibling-group header states
-   * the gate and the check once, so repeating them on every member adds height
-   * without adding evidence; the per-item quote stays either way.
-   */
-  readonly hideProvenance?: boolean
+  /** The candidate write seam is absent: state it instead of enabling a dead click. */
+  readonly unavailable?: boolean
   /** Optional Session-title resolver from the client catalogue. */
   readonly sessionTitle?: SessionTitleResolver
 }
@@ -83,10 +80,10 @@ export function ReviewRow(props: ReviewRowProps): ReactNode {
     selected = false,
     kind,
     inferred = true,
-    onKindChange,
     onPromote,
     onSuppress,
     pending = false,
+    unavailable = false,
     failure,
     onRetry,
     expandableId,
@@ -95,10 +92,7 @@ export function ReviewRow(props: ReviewRowProps): ReactNode {
   } = props
   const displayTitle = toPlainText(item.title)
   const quote = distinctQuoteOf(item)
-  const turn = item.source.turn
-  const gate = turn === undefined
-    ? t('candidate.evidence.gate')
-    : t('candidate.evidence.gateTurn', { turn })
+  const busy = pending || unavailable
   return (
     <li
       className="dsh-oi-qreview"
@@ -121,25 +115,12 @@ export function ReviewRow(props: ReviewRowProps): ReactNode {
       {quote !== undefined && (
         <blockquote className="dsh-oi-qreviewQuote" dir="auto">{quote}</blockquote>
       )}
-      {props.hideProvenance !== true && (
-        <>
-          <p className="dsh-oi-qreviewWhy">{gate}</p>
-          <p className="dsh-oi-qreviewWhy">{t('candidate.evidence.detail')}</p>
-        </>
-      )}
       <div className="dsh-oi-qreviewKind">
         <KindChip
           kind={kind}
           label={t(KIND_META[kind].label)}
           inferred={inferred}
           {...(inferred ? { inferredLabel: t('candidate.kind.inferred') } : {})}
-        />
-        <KindPicker
-          kind={kind}
-          t={t}
-          ariaLabel={t('candidate.kind.choose', { title: displayTitle })}
-          disabled={pending}
-          onSelect={onKindChange}
         />
       </div>
       <div
@@ -150,7 +131,7 @@ export function ReviewRow(props: ReviewRowProps): ReactNode {
         <Button
           size="sm"
           variant="primary"
-          disabled={pending}
+          disabled={busy}
           aria-busy={pending}
           onClick={onPromote}
         >
@@ -159,12 +140,15 @@ export function ReviewRow(props: ReviewRowProps): ReactNode {
         <Button
           size="sm"
           variant="outline"
-          disabled={pending}
+          disabled={busy}
           onClick={onSuppress}
         >
           {actionText(t, 'suppress')}
         </Button>
       </div>
+      {unavailable && (
+        <p className="dsh-oi-qreviewWhy">{t('candidate.unavailable')}</p>
+      )}
       {pending && (
         <p className="dsh-oi-qreviewPending" role="status">{t('candidate.action.pending')}</p>
       )}

@@ -1311,6 +1311,120 @@ describe('review sibling groups (R2)', () => {
   })
 })
 
+describe('review decision pane', () => {
+  it('shows the labelled decision pane for the selected suggestion', () => {
+    renderPage(
+      new FakeInbox(readyState(makeSnapshot([candidateItem({ title: 'Suggested thing' })]))),
+      createPageStore({ tab: 'candidates' }),
+      { candidates: fakeCandidates() },
+    )
+    fireEvent.click(rowSelect('Suggested thing'))
+
+    const detail = screen.getByRole('region', { name: t('detail.aria') })
+    expect(within(detail).getByText(t('candidate.context.decision'))).toBeTruthy()
+    expect(within(detail).getByText(t('candidate.source.title'))).toBeTruthy()
+    expect(within(detail).getByText(t('candidate.decide.corrections'))).toBeTruthy()
+    expect(within(detail).getByText(t('candidate.decide.consequences'))).toBeTruthy()
+    // Wide keeps the row's one-click pair: the pane explains, it does not
+    // duplicate the controls with an identical accessible name.
+    expect(within(detail).queryByRole('button', { name: t('candidate.action.promote') })).toBeNull()
+  })
+
+  it('feeds the corrected kind and title into the promote write', async () => {
+    const promote = vi.fn<CandidateActions['promote']>(async () => ({ ok: true }))
+    renderPage(
+      new FakeInbox(readyState(makeSnapshot([candidateItem({ title: 'Suggested thing' })]))),
+      createPageStore({ tab: 'candidates' }),
+      { candidates: { ...fakeCandidates(), promote } },
+    )
+    fireEvent.click(rowSelect('Suggested thing'))
+    const detail = screen.getByRole('region', { name: t('detail.aria') })
+
+    fireEvent.click(within(detail).getByRole('button', {
+      name: t('candidate.kind.choose', { title: 'Suggested thing' }),
+    }))
+    fireEvent.click(screen.getByRole('menuitem', { name: t('kind.task') }))
+    fireEvent.click(within(detail).getByRole('button', { name: t('candidate.title.edit') }))
+    fireEvent.change(within(detail).getByRole('textbox', { name: t('candidate.title.label') }), {
+      target: { value: 'Corrected things' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: t('candidate.action.promote') }))
+
+    await waitFor(() => {
+      expect(promote).toHaveBeenCalledTimes(1)
+    })
+    expect(promote.mock.calls[0]?.[1]).toMatchObject({ kind: 'task', title: 'Corrected things' })
+  })
+
+  it('carries the decision pair in the pushed narrow pane', async () => {
+    const restore = installWidth(390)
+    try {
+      const promote = vi.fn<CandidateActions['promote']>(async () => ({ ok: true }))
+      renderPage(
+        new FakeInbox(readyState(makeSnapshot([candidateItem({ title: 'Pushed suggestion' })]))),
+        createPageStore({ tab: 'candidates' }),
+        { candidates: { ...fakeCandidates(), promote } },
+      )
+      fireEvent.click(rowSelect('Pushed suggestion'))
+      const detail = screen.getByRole('region', { name: t('detail.aria') })
+      fireEvent.click(within(detail).getByRole('button', { name: t('candidate.action.promote') }))
+      await waitFor(() => {
+        expect(promote).toHaveBeenCalledTimes(1)
+      })
+    } finally {
+      restore()
+    }
+  })
+
+  it('invites a selection with Review copy when nothing is selected', () => {
+    renderPage(
+      new FakeInbox(readyState(makeSnapshot([candidateItem()]))),
+      createPageStore({ tab: 'candidates' }),
+      { candidates: fakeCandidates() },
+    )
+    expect(screen.getByText(t('review.pane.empty.title'))).toBeTruthy()
+    expect(screen.getByText(t('review.pane.empty.body'))).toBeTruthy()
+    expect(screen.queryByText(t('detail.empty.body'))).toBeNull()
+  })
+
+  it('states the section caption with the Host count', () => {
+    renderPage(
+      new FakeInbox(readyState(makeSnapshot([candidateItem()], { counts: countsOf({ candidates: 1 }) }))),
+      createPageStore({ tab: 'candidates' }),
+      { candidates: fakeCandidates() },
+    )
+    expect(screen.getByText(t('candidates.caption', { count: 1 }))).toBeTruthy()
+  })
+
+  it('states an absent candidate seam instead of enabling a dead click', () => {
+    renderPage(
+      new FakeInbox(readyState(makeSnapshot([candidateItem({ title: 'No seam' })]))),
+      createPageStore({ tab: 'candidates' }),
+    )
+    expect(screen.getByText(t('candidate.unavailable'))).toBeTruthy()
+    expect(screen.getByRole('button', { name: t('candidate.action.promote') })).toHaveProperty('disabled', true)
+  })
+
+  it('names the automatic check for a plan-fold sibling group', () => {
+    const plan = (id: string, firstSeenAt: number): OpenItemRecord => candidateItem({
+      id,
+      title: 'Plan left unfinished',
+      quote: `Plan item ${id}`,
+      detectedBy: ['log-fold'],
+      history: [{ at: 1_000, action: 'raised', detail: 'todo/write:unfinished-plan' }],
+      source: { sessionId: 'session-1', sessionTitle: 'Plan review', turn: 6 },
+      firstSeenAt,
+    })
+    renderPage(
+      new FakeInbox(readyState(makeSnapshot([plan('p1', 1_000), plan('p2', 2_000)]))),
+      createPageStore({ tab: 'candidates' }),
+      { candidates: fakeCandidates() },
+    )
+    expect(screen.getByText(t('candidate.evidence.auto'))).toBeTruthy()
+    expect(screen.queryByText(t('candidate.evidence.detail'))).toBeNull()
+  })
+})
+
 describe('automatic closure notice (R3)', () => {
   /** The `hello` probe carrying one expiry report. */
   function helloWithExpiry(report: CandidateExpiryReport): HelloValue {

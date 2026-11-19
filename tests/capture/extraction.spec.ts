@@ -299,7 +299,7 @@ describe('extraction verdict application', () => {
     const todo = drafts.find(draft => draft.artifactId === 'todo-open')
     expect(todo).toBeDefined()
     expect(todo?.tier).toBe('candidate')
-    expect(todo?.title).toBe('Plan left unfinished (1 items)')
+    expect(todo?.title).toBe('Plan left unfinished')
     expect(todo?.detectorCode).toBe('todo/write:unfinished-plan')
     expect(sink.opens.map(draft => draft.artifactId).sort()).toEqual(
       drafts.map(draft => draft.artifactId).sort(),

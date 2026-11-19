@@ -164,7 +164,10 @@ function raiseAggregate(
     tier: 'candidate',
     severity: 3,
     seq: plan.seq,
-    title: titleFrom(`Plan left unfinished (${plan.pending} items)`),
+    // The title is a stable phrase, never a count: an open aggregate is not
+    // re-raised, so a baked-in number freezes while the plan keeps moving, and
+    // the body plus the section counts already state how much remains.
+    title: titleFrom('Plan left unfinished'),
     body: bodyFrom(
       `${bodyLines.join('\n')}The session ended with plan items not completed.`,
     ),

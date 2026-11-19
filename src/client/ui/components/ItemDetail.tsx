@@ -18,8 +18,11 @@
  *
  * The component owns no answer state: the answer form is a slot (normally an
  * `AnswerForm`), and the snooze control is a slot (normally a `SnoozeMenu`), so
- * the caller keeps one pending/disabled model for the whole seat. It reads no
- * context, store or transport.
+ * the caller keeps one pending/disabled model for the whole seat. A candidate's
+ * review controls arrive through the same slot pattern (`decisionForm`): the
+ * component still decides nothing, and only the caller decides whether the pane
+ * carries the confirm/refuse pair or the row keeps it. It reads no context,
+ * store or transport.
  *
  * @module dsh-open-items/client/ui/components/ItemDetail
  */
@@ -73,6 +76,12 @@ export interface ItemDetailProps {
   readonly answerForm?: ReactNode
   /** Snooze control slot (normally a `SnoozeMenu`); the caller owns its state. */
   readonly snoozeMenu?: ReactNode
+  /**
+   * Review slot for the candidate tier (normally a `CandidateDecision`). It
+   * renders below the evidence; only the caller decides whether the pane carries
+   * the confirm/refuse pair (pushed narrow) or the row keeps it.
+   */
+  readonly decisionForm?: ReactNode
   /** Dismiss this record. */
   readonly onDismiss?: () => void
   /** Open the Session this record belongs to. */
@@ -95,7 +104,7 @@ export interface ItemDetailProps {
  */
 export function ItemDetail(props: ItemDetailProps): ReactNode {
   const {
-    t, item, now, sessionTitle, reasons, answerForm, snoozeMenu,
+    t, item, now, sessionTitle, reasons, answerForm, snoozeMenu, decisionForm,
     onDismiss, onOpenSession, onClose, onBack, readOnly,
   } = props
   const [whyOpen, setWhyOpen] = useState(false)
@@ -154,6 +163,7 @@ export function ItemDetail(props: ItemDetailProps): ReactNode {
               ? { inferred: true, inferredLabel: t('candidate.kind.inferred') }
               : {})}
           />
+          {item.tier === 'candidate' && <Tag tone="info">{t('detail.candidate')}</Tag>}
           {item.severity === 1 && <Tag tone="warning">{t('detail.urgent')}</Tag>}
           {item.blocking && <Tag tone="neutral">{t('contract.reason.blocking')}</Tag>}
         </div>
@@ -192,6 +202,10 @@ export function ItemDetail(props: ItemDetailProps): ReactNode {
 
       {showQuote && (
         <blockquote className="dsh-oi-ux-detailQuote">{renderProseOf(quote)}</blockquote>
+      )}
+
+      {decisionForm !== undefined && (
+        <div className="dsh-oi-ux-detailDecision">{decisionForm}</div>
       )}
 
       {(reasons ?? []).length > 0 && (

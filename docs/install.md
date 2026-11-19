@@ -303,12 +303,14 @@ milestone.
     second window changing the setting shows the conflict status line, not a
     silent overwrite. The page makes no settings request until it is opened.
 12. **Review + todo aggregate.** After a turn that ends on a decision request,
-    **Review** shows one suggestion with the quote and "Inferred at the end of
-    turn N" (never in **Needs you**); **It's an item** promotes it to Needs you,
-    **Not an item** suppresses the dedupe key so it is not re-raised. A session
-    that ended with pending `todo_write` items shows one "Plan left unfinished (N
-    items)" suggestion.
-13. **Model-assisted extraction (round 2).** Settings → **Open items capture**
+    **Review** shows one suggestion whose row previews the quote and offers
+    **It's an item** / **Not an item**; selecting it opens a decision pane that
+    states the context, the source (quote, turn and which check found it), the
+    agent's options, the kind/title corrections and what each answer does. **It's
+    an item** promotes it to Needs you, **Not an item** suppresses the dedupe key
+    so it is not re-raised. A session that ended with pending `todo_write` items
+    shows one "Plan left unfinished" suggestion whose body lists the pending plan
+    items.13. **Model-assisted extraction (round 2).** Settings → **Open items capture**
     shows a third row, **Use a model to improve suggestions**, **off** by
     default. With no `extractionProvider`/`extractionModel` configured the row
     says "Not configured by this deployment" and has no effect; with them

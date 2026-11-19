@@ -104,6 +104,99 @@ export const DETAIL_COMPONENT_STYLES = `
   margin: 0;
   padding-inline-start: 10px;
 }
+.dsh-oi-ux-detailDecision {
+  min-width: 0;
+}
+/* The candidate decision pane: labelled sections that answer what is proposed,
+   where it came from, what can be corrected and what each answer does. */
+.dsh-oi-ux-decision {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.dsh-oi-ux-decisionSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.dsh-oi-ux-decisionLabel {
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xxs-12);
+  font-weight: 500;
+  margin: 0;
+}
+.dsh-oi-ux-decisionContext {
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-13);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dsh-oi-ux-decisionNote {
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xxs-12);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dsh-oi-ux-decisionChoices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dsh-oi-ux-decisionChoice {
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+  padding: 5px 9px;
+}
+.dsh-oi-ux-decisionRow {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.dsh-oi-ux-decisionTitle {
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-13);
+  font-weight: 500;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dsh-oi-ux-decisionEditor {
+  min-width: 0;
+  width: 100%;
+}
+.dsh-oi-ux-decisionList {
+  color: var(--dsw-alias-label-secondary);
+  display: flex;
+  flex-direction: column;
+  font: var(--dsw-font-xxs-12);
+  gap: 4px;
+  margin: 0;
+  padding-inline-start: 18px;
+}
+.dsh-oi-ux-decisionActions {
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 10px;
+}
+.dsh-oi-ux-decisionFailure {
+  align-items: center;
+  color: var(--dsw-alias-state-error-primary);
+  display: flex;
+  flex-wrap: wrap;
+  font: var(--dsw-font-xxs-12);
+  gap: 8px;
+  margin: 0;
+}
 .dsh-oi-ux-detailWhy {
   border-top: 0.5px solid var(--dsw-alias-border-l1);
   padding-top: 8px;
@@ -426,6 +519,13 @@ export const DETAIL_COMPONENT_STYLES = `
   flex-wrap: wrap;
   gap: 8px;
 }
+.dsh-oi-ux-bulkActions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* The always-visible selection entry point above a bulk-capable list. */
 .dsh-oi-ux-sheet {
   min-width: 0;
   outline: none;

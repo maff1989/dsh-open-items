@@ -104,7 +104,7 @@ describe('abandoned-plan aggregate', () => {
     expect(open?.severity).toBe(3)
     expect(open?.blocking).toBe(false)
     expect(open?.detectorCode).toBe(TODO_DETECTOR_CODE)
-    expect(open?.title).toBe('Plan left unfinished (2 items)')
+    expect(open?.title).toBe('Plan left unfinished')
     expect(open?.body).toContain('• Wire the rescan interval')
     expect(open?.body).toContain('• Update the CHANGELOG')
     expect(open?.body).toContain('The session ended with plan items not completed.')
