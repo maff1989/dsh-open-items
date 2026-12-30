@@ -97,7 +97,7 @@ describe('claim matrix', () => {
 
     expect(applied).toBe('Done — the agent continues.')
     expect(sent).toBe('Sent to Design pass — it will pick this up next turn.')
-    expect(recorded).toBe('Saved — Design pass is idle, so the agent will see this when it runs.')
+    expect(recorded).toBe('Saved — not sent to Design pass. The agent has not received it.')
     expect(failed).toBe('Not sent — the session is archived.')
     expect(awaiting).toBe('Waiting on the agent — no confirmation yet.')
     expect(acknowledged).toBe('The agent confirmed this.')
@@ -107,6 +107,7 @@ describe('claim matrix', () => {
     expect(recorded).not.toBe(sent)
     expect(recorded).not.toContain('Sent to')
     expect(recorded).not.toContain('Done')
+    expect(recorded).not.toContain('will see')
     expect(awaiting).not.toBe(applied)
     expect(new Set([applied, sent, recorded, failed, awaiting, acknowledged, unknown]).size).toBe(7)
   })

@@ -1,11 +1,11 @@
 /**
  * The answer feedback model: the claim each `SettleResult` may make, the copy of
- * every refusal, the retry / explicit-wake offers, the live announcement and the
- * app-scoped notice store.
+ * every refusal, the retry offer, the live announcement and the app-scoped
+ * notice store.
  *
  * These are the honesty rules of WP-05 in isolation: a `recorded` outcome can
- * never be presented as sent, a refusal keeps its own reason, and only a settled
- * outcome is ever toasted.
+ * never be presented as sent, a refusal keeps its own reason, and only a
+ * finished attempt is ever toasted.
  */
 import { describe, expect, it, vi } from 'vitest'
 
@@ -44,16 +44,19 @@ describe('result claims', () => {
     const attempt = attemptOf(t, inputOf({ kind: 'recorded', reply, deliveryId: 'd-1', note: 'host note' }))
     expect(attempt.claim).toBe('recorded')
     expect(attempt.status).toBe('done')
-    expect(attempt.message).toContain('Saved, not sent')
+    expect(attempt.message).toContain('Saved')
+    expect(attempt.message).toContain('not sent to Hookshot review')
+    expect(attempt.message).not.toContain('will see')
     expect(attempt.message).not.toBe(t('answer.result.sent', { title: 'Hookshot review' }))
-    // The honest next step is the explicit, warned wake.
-    expect(attempt.offersWake).toBe(true)
+    // A record is terminal: there is no retry or send after it.
+    expect(attempt.retryable).toBe(false)
   })
 
-  it('does not offer a wake after a confirmed send was still only recorded', () => {
+  it('keeps a confirmed recorded outcome terminal', () => {
     const attempt = attemptOf(t, inputOf({ kind: 'recorded', reply, deliveryId: 'd-1' }, messagePlan, true))
     expect(attempt.claim).toBe('recorded')
-    expect(attempt.offersWake).toBe(false)
+    expect(attempt.retryable).toBe(false)
+    expect(attempt.message).not.toContain('will see')
   })
 
   it('claims sent only for a delivered or steered message', () => {
@@ -98,11 +101,12 @@ describe('failures', () => {
       'no-carrier', 'no-live-ask', 'not-answerable', 'needs-batch', 'bad-payload',
       'no-host-settle', 'host-cannot-record', 'bad-request', 'not-found', 'conflict',
       'forbidden', 'limit-reached', 'session-archived', 'agent-unavailable',
-      'unknown-outcome', 'not-configured', 'transport',
+      'unknown-outcome', 'confirmation-required', 'not-configured', 'transport',
     ]
     for (const code of codes) {
       expect(refusalKeyOf(code)).not.toBe('answer.refusal.unknown')
     }
+    expect(refusalKeyOf('confirmation-required')).toBe('answer.refusal.confirmation-required')
     expect(refusalKeyOf('who-knows')).toBe('answer.refusal.unknown')
   })
 })
@@ -131,7 +135,7 @@ describe('sending state, announcement and notices', () => {
     })
     expect(attempt.status).toBe('sending')
     expect(attempt.message).toBe(t('answer.sending'))
-    expect(noticeOf(t, attempt, { retry: () => undefined, wake: () => undefined })).toBeUndefined()
+    expect(noticeOf(t, attempt, { retry: () => undefined })).toBeUndefined()
   })
 
   it('announces the result with the remaining count', () => {
@@ -144,14 +148,11 @@ describe('sending state, announcement and notices', () => {
 
   it('toasts a success, an honest notice and a failure with the right follow-up', () => {
     const retry = vi.fn()
-    const wake = vi.fn()
-    const actions = { retry, wake }
+    const actions = { retry }
 
     const recorded = noticeOf(t, attemptOf(t, inputOf({ kind: 'recorded', reply, deliveryId: 'd-7' })), actions)
     expect(recorded?.tone).toBe('notice')
-    expect(recorded?.action?.label).toBe(t('answer.wake.confirm'))
-    recorded?.action?.run()
-    expect(wake).toHaveBeenCalled()
+    expect(recorded?.action).toBeUndefined()
 
     const refused = noticeOf(t, attemptOf(t, inputOf({ kind: 'refused', code: 'conflict', message: 'x', deliveryId: 'd-8' })), actions)
     expect(refused?.tone).toBe('error')

@@ -65,12 +65,10 @@ export function createAnswerNoticeStore(): AnswerNoticeStore {
 /** The app-wide store the page and the Toast host share. */
 export const answerNotices = createAnswerNoticeStore()
 
-/** The explicit follow-ups a transient notice may offer. */
+/** The explicit follow-up a transient notice may offer. */
 export interface NoticeActions {
   /** Re-send the exact attempt with its deliveryId. */
   retry(): void
-  /** Explicitly send and resume now (the warned wake). */
-  wake(): void
 }
 
 /**
@@ -85,9 +83,7 @@ export function noticeOf(
   if (attempt.status === 'sending') return undefined
   const action = attempt.retryable
     ? { label: t('answer.retry'), run: actions.retry }
-    : attempt.offersWake
-      ? { label: t('answer.wake.confirm'), run: actions.wake }
-      : undefined
+    : undefined
   const tone: NoticeTone = attempt.claim === 'failed' ? 'error' : attempt.claim === 'recorded' ? 'notice' : 'ok'
   return { tone, text: attempt.message, ...(action === undefined ? {} : { action }) }
 }

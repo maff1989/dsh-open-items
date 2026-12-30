@@ -13,7 +13,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 
-import { createSettleController, type SettleContext } from '../../src/client/data/settle'
+import { createSettleController, isWakeConfirmationRefusal, type SettleContext } from '../../src/client/data/settle'
 import type { InboxTransport } from '../../src/client/data/transport'
 import type { HelloValue, RouteReply } from '../../src/shared/protocol'
 import type { ReplyValue } from '../../src/shared/protocol'
@@ -575,6 +575,67 @@ describe('click plan and wake cost', () => {
     const result = await controller.answer(item, { type: 'option', option: 'Yes' })
     expect(result.kind).toBe('recorded')
     expect(calls[0]?.payload).not.toHaveProperty('confirmedWake')
+  })
+})
+
+describe('wake-confirmation refusal', () => {
+  it('recognizes the refusal and retries with the same delivery id after confirmation', async () => {
+    const item = questionItem()
+    const payload: ReplyPayload = { type: 'text', text: 'resume it' }
+    let attempts = 0
+    const { calls, transport } = fakeTransport(() => {
+      attempts += 1
+      if (attempts === 1) {
+        throw Object.assign(
+          new Error('Not sent: that session is idle, and sending would start a turn. Confirm "Send and resume now" to deliver it.'),
+          { code: 'confirmation-required' },
+        )
+      }
+      return {
+        item,
+        delivery: { deliveryId: 'delivery-wake', at: 2, track: 'session-message', payload, state: 'queued' },
+        outcome: 'sent',
+      }
+    })
+    const controller = createSettleController({
+      context: fakeContext(),
+      transport,
+      hello: () => hello(false),
+      newDeliveryId: () => 'delivery-wake',
+    })
+
+    const refused = await controller.answer(item, payload)
+    if (!isWakeConfirmationRefusal(refused)) throw new Error('expected a wake-confirmation refusal')
+    expect(refused).toEqual({
+      kind: 'refused',
+      code: 'confirmation-required',
+      message: 'Not sent: that session is idle, and sending would start a turn. Confirm "Send and resume now" to deliver it.',
+      deliveryId: 'delivery-wake',
+    })
+    expect(calls[0]?.payload).toMatchObject({ requestedTrack: 'session-message', deliveryId: 'delivery-wake' })
+    expect(calls[0]?.payload).not.toHaveProperty('confirmedWake')
+
+    const retried = await controller.answer(item, payload, {
+      confirmedWake: true,
+      deliveryId: refused.deliveryId,
+    })
+    expect(retried.kind).toBe('sent')
+    expect(calls[1]?.payload).toMatchObject({
+      requestedTrack: 'session-message',
+      confirmedWake: true,
+      deliveryId: 'delivery-wake',
+    })
+  })
+
+  it('does not classify other refusals or terminal outcomes as the wake refusal', () => {
+    expect(isWakeConfirmationRefusal({
+      kind: 'refused',
+      code: 'conflict',
+      message: 'stale item',
+      deliveryId: 'delivery-1',
+    })).toBe(false)
+    expect(isWakeConfirmationRefusal({ kind: 'recorded', reply: {} as ReplyValue, deliveryId: 'delivery-2' })).toBe(false)
+    expect(isWakeConfirmationRefusal({ kind: 'sent', reply: {} as ReplyValue, deliveryId: 'delivery-3' })).toBe(false)
   })
 })
 

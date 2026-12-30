@@ -31,8 +31,6 @@ export interface AnswerAttempt {
   readonly message: string
   /** True when the exact attempt can be retried (same deliveryId). */
   readonly retryable: boolean
-  /** True when the honest next step is the explicit "Send & resume now". */
-  readonly offersWake: boolean
 }
 
 /** Refusal reason → copy key. Every `SettleRefusal` and wire code is mapped. */
@@ -52,6 +50,7 @@ const REFUSAL_KEYS: Readonly<Record<string, OpenItemsKey>> = {
   'session-archived': 'answer.refusal.session-archived',
   'agent-unavailable': 'answer.refusal.agent-unavailable',
   'unknown-outcome': 'answer.refusal.unknown-outcome',
+  'confirmation-required': 'answer.refusal.confirmation-required',
   'not-configured': 'answer.refusal.not-configured',
   transport: 'answer.refusal.transport',
 }
@@ -105,7 +104,6 @@ export function sendingAttempt(
     confirmedWake: input.confirmedWake,
     message: t('answer.sending'),
     retryable: false,
-    offersWake: false,
     ...(input.deliveryId === undefined ? {} : { deliveryId: input.deliveryId }),
   }
 }
@@ -138,14 +136,13 @@ export function attemptOf(t: PageTranslate, input: ResultInput): AnswerAttempt {
   switch (result.kind) {
     case 'settled':
     case 'host-settled':
-      return { ...base, status: 'done', claim: 'applied', message: t('answer.result.applied'), offersWake: false }
+      return { ...base, status: 'done', claim: 'applied', message: t('answer.result.applied') }
     case 'sent':
       return {
         ...base,
         status: 'done',
         claim: 'sent',
         message: t('answer.result.sent', { title: input.sessionTitle }),
-        offersWake: false,
       }
     case 'recorded':
       return {
@@ -153,8 +150,6 @@ export function attemptOf(t: PageTranslate, input: ResultInput): AnswerAttempt {
         status: 'done',
         claim: 'recorded',
         message: t('answer.result.recorded', { title: input.sessionTitle }),
-        retryable: false,
-        offersWake: input.plan.track === 'message' && !input.confirmedWake,
       }
     case 'unavailable':
     case 'not-applied':
@@ -163,7 +158,6 @@ export function attemptOf(t: PageTranslate, input: ResultInput): AnswerAttempt {
         status: 'failed',
         claim: 'failed',
         message: t('answer.result.failed', { reason: refusalTextOf(t, result.reason) }),
-        offersWake: false,
       }
     case 'unrecorded':
       return {
@@ -171,7 +165,6 @@ export function attemptOf(t: PageTranslate, input: ResultInput): AnswerAttempt {
         status: 'failed',
         claim: 'failed',
         message: t('answer.result.failed', { reason: t('answer.result.unrecorded') }),
-        offersWake: false,
       }
     case 'refused':
       return {
@@ -179,7 +172,6 @@ export function attemptOf(t: PageTranslate, input: ResultInput): AnswerAttempt {
         status: 'failed',
         claim: 'failed',
         message: t('answer.result.failed', { reason: refusalTextOf(t, result.code) }),
-        offersWake: false,
       }
   }
 }

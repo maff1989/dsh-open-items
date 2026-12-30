@@ -649,6 +649,151 @@ describe('selection and the triage loop', () => {
     })
   })
 
+  it('turns a wake-confirmation refusal into the wake step and reuses its delivery id', async () => {
+    const item = questionItem({ id: 'race-refusal', title: 'Race refusal' })
+    const page = createPageStore()
+    const refresh = vi.fn()
+    const answerSignal = createAnswerSignalStore(() => 0)
+    const diagnostics = createDiagnostics({ now: () => 0 })
+    const { settle, answers } = fakeSettle({
+      planFor: () => settlePlan,
+      answer: async (target, payload, options) => {
+        answers.push({ itemId: target.id, payload, options })
+        return answers.length === 1
+          ? { kind: 'refused', code: 'confirmation-required', message: 'that session is idle', deliveryId: 'delivery-refused' }
+          : { kind: 'sent', reply, deliveryId: 'delivery-refused' }
+      },
+    })
+    renderPage(new FakeInbox(readyState(makeSnapshot([item]))), page, {
+      settle,
+      refresh,
+      answerSignal,
+      diagnostics,
+    })
+
+    fireEvent.click(rowSelect('Race refusal'))
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }))
+    fireEvent.click(screen.getByRole('button', { name: t('answer.action.settle') }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('group', { name: t('answer.wake.confirmTitle') })).toBeTruthy()
+    })
+    expect(answers).toHaveLength(1)
+    expect(answers[0]?.options).toEqual({ confirmedWake: false })
+    expect(page.getSnapshot().selectedId).toBe(item.id)
+    expect(document.querySelectorAll('.dsh-oi-ux-outcome')).toHaveLength(0)
+    expect(answerNotices.getSnapshot()).toBeUndefined()
+    expect(screen.queryByRole('button', { name: t('answer.sending') })).toBeNull()
+    expect(refresh).not.toHaveBeenCalled()
+    expect(answerSignal.answeredElsewhere(item.id, item.version)).toBe(false)
+    expect(Object.values(diagnostics.getSnapshot().counts).every(count => count === 0)).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: t('answer.wake.confirm') }))
+    await waitFor(() => {
+      expect(answers).toHaveLength(2)
+    })
+    expect(answers[1]).toEqual({
+      itemId: item.id,
+      payload: { type: 'option', option: 'Yes' },
+      options: { confirmedWake: true, deliveryId: 'delivery-refused' },
+    })
+  })
+
+  it('shows a recorded outcome honestly and offers no post-record send action', async () => {
+    const item = makeItem({
+      id: 'record-only',
+      title: 'Record only',
+      reply: { controls: ['text'], freeText: true, requiresConfirm: false },
+    })
+    const refresh = vi.fn()
+    const answerSignal = createAnswerSignalStore(() => 0)
+    const { settle, answers } = fakeSettle({
+      planFor: () => ({ ...messagePlan, steers: true, requiresWakeConfirmation: false }),
+      answer: async (target, payload, options) => {
+        answers.push({ itemId: target.id, payload, options })
+        return { kind: 'recorded', reply, deliveryId: 'recorded-1' }
+      },
+    })
+    renderPage(new FakeInbox(readyState(makeSnapshot([item]))), createPageStore(), {
+      settle,
+      refresh,
+      answerSignal,
+    })
+
+    fireEvent.click(rowSelect('Record only'))
+    fireEvent.change(screen.getByRole('textbox', { name: t('detail.reply') }), {
+      target: { value: 'save this' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: t('answer.action.send') }))
+
+    await waitFor(() => {
+      expect(document.querySelectorAll('.dsh-oi-ux-outcome')).toHaveLength(1)
+    })
+    const recordedText = t('contract.claim.recorded', { session: 'dsh-highlights review' })
+    const outcome = document.querySelector<HTMLElement>('.dsh-oi-ux-outcome')
+    expect(outcome?.textContent).toContain(recordedText)
+    expect(outcome?.textContent).not.toContain('will see')
+    expect(screen.queryByRole('button', { name: t('answer.wake.confirm') })).toBeNull()
+    expect(screen.queryByRole('button', { name: t('answer.retry') })).toBeNull()
+    await waitFor(() => {
+      expect(answerNotices.getSnapshot()?.text).toBe(recordedText)
+    })
+    expect(answerNotices.getSnapshot()?.action).toBeUndefined()
+    expect(answers).toEqual([{
+      itemId: item.id,
+      payload: { type: 'text', text: 'save this' },
+      options: { confirmedWake: false },
+    }])
+    expect(refresh).toHaveBeenCalled()
+    expect(answerSignal.answeredElsewhere(item.id, item.version)).toBe(true)
+  })
+
+  it('keeps an ordinary refusal as a failed claim with a retry that reuses its delivery id', async () => {
+    const item = questionItem({ id: 'stale-question', title: 'Stale question' })
+    const refresh = vi.fn()
+    const answerSignal = createAnswerSignalStore(() => 0)
+    const { settle, answers } = fakeSettle({
+      planFor: () => settlePlan,
+      answer: async (target, payload, options) => {
+        answers.push({ itemId: target.id, payload, options })
+        return answers.length === 1
+          ? { kind: 'refused', code: 'conflict', message: 'stale item', deliveryId: 'conflict-delivery' }
+          : { kind: 'sent', reply, deliveryId: 'conflict-delivery' }
+      },
+    })
+    renderPage(new FakeInbox(readyState(makeSnapshot([item]))), createPageStore(), {
+      settle,
+      refresh,
+      answerSignal,
+    })
+
+    fireEvent.click(rowSelect('Stale question'))
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }))
+    fireEvent.click(screen.getByRole('button', { name: t('answer.action.settle') }))
+
+    const failedText = t('contract.claim.failed', { reason: t('answer.refusal.conflict') })
+    await waitFor(() => {
+      expect(answerNotices.getSnapshot()?.text).toBe(failedText)
+    })
+    const outcome = document.querySelector<HTMLElement>('.dsh-oi-ux-outcome')
+    expect(outcome?.getAttribute('data-outcome-claim')).toBe('failed')
+    expect(outcome?.textContent).toContain(t('answer.refusal.conflict'))
+    expect(answerNotices.getSnapshot()?.tone).toBe('error')
+    expect(answerNotices.getSnapshot()?.action?.label).toBe(t('answer.retry'))
+    expect(refresh).not.toHaveBeenCalled()
+    expect(answerSignal.answeredElsewhere(item.id, item.version)).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: t('answer.retry') }))
+    await waitFor(() => {
+      expect(answers).toHaveLength(2)
+    })
+    expect(answers[1]).toEqual({
+      itemId: item.id,
+      payload: { type: 'option', option: 'Yes' },
+      options: { confirmedWake: false, deliveryId: 'conflict-delivery' },
+    })
+  })
+
   it('keeps a failed dismiss in place with its reason, focus and Retry', async () => {
     const item = makeItem({ id: 'keep-me', title: 'Keep me' })
     const dismiss = vi.fn()

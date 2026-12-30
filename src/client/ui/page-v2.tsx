@@ -53,7 +53,7 @@ import { LIMITS } from '../../shared/protocol'
 import type { CandidateFailure } from '../data/candidate-actions'
 import type { AnswerOutcomeStatus } from '../data/answer-state'
 import type { RegisterState } from '../data/register-store'
-import type { AnswerPlan, SettleController, SettleResult } from '../data/settle'
+import { isWakeConfirmationRefusal, type AnswerPlan, type SettleController, type SettleResult } from '../data/settle'
 import { EMPTY_ANSWER_SIGNAL_STATE } from '../data/answer-signal'
 import {
   ALL_WORKSPACES,
@@ -209,6 +209,8 @@ interface PendingWake {
   readonly item: OpenItemRecord
   readonly payload: ReplyPayload
   readonly plan: AnswerPlan
+  /** The refused attempt's idempotency key, reused by the confirmed retry. */
+  readonly deliveryId?: string
 }
 
 /** A refused dismiss/snooze, kept beside the item with its Retry. */
@@ -987,11 +989,15 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
     options: { readonly confirmedWake?: boolean; readonly deliveryId?: string } = {},
   ): Promise<void> => {
     if (settle === undefined) return
-    const plan = settle.planFor?.(item, payload)
-      ?? { track: 'message', settles: false, steers: false, requiresWakeConfirmation: true }
+    const plan = settle.planFor?.(item, payload) ?? WARNED_MESSAGE_PLAN
     const confirmedWake = options.confirmedWake === true
     if (!confirmedWake && plan.requiresWakeConfirmation) {
-      setPendingWake({ item, payload, plan })
+      setPendingWake({
+        item,
+        payload,
+        plan,
+        ...(options.deliveryId === undefined ? {} : { deliveryId: options.deliveryId }),
+      })
       // Keep the warned item open; selecting an already-selected row toggles it.
       if (page.getSnapshot().selectedId !== item.id) page.actions.select(item.id)
       return
@@ -1017,6 +1023,26 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
     }).finally(() => {
       answeringRef.current.delete(item.id)
     })
+    // The Host refused to wake an idle session without the explicit confirm:
+    // nothing was sent or recorded, so present the same wake step instead of a
+    // failure claim and retry with the refused attempt's idempotency key.
+    if (isWakeConfirmationRefusal(result)) {
+      setAttempts((previous) => {
+        if (!previous.has(item.id)) return previous
+        const next = new Map(previous)
+        next.delete(item.id)
+        return next
+      })
+      setOutcome(undefined)
+      setPendingWake({
+        item,
+        payload,
+        plan: WARNED_MESSAGE_PLAN,
+        deliveryId: result.deliveryId,
+      })
+      if (page.getSnapshot().selectedId !== item.id) page.actions.select(item.id)
+      return
+    }
     // Local-only diagnostics: one counter per observed outcome, plus whether
     // this click carried the explicit wake confirmation. Nothing egresses.
     diagnosticsStore?.recordAnswer(diagnosticsStatusOf(result))
@@ -1039,17 +1065,13 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
     // stop offering a control for; a refusal publishes nothing.
     if (attempt.status !== 'failed') answerSignal?.publish(item.id, item.version)
     // One toast, stating the contract's exact gloss of the same fact the inline
-    // notice shows. The one follow-up is the retry (failed) or the explicit
-    // wake (recorded-but-resumable), never a second claim.
+    // notice shows. The one follow-up is the retry (failed), never a second
+    // claim or a send after a recorded outcome.
     const text = claimLineOf(t, claim)
     answerNotices.show({
       tone: claim.claim === 'failed' ? 'error' : claim.claim === 'recorded' ? 'notice' : 'ok',
       text,
-      ...(retry !== undefined
-        ? { action: { label: t('answer.retry'), run: retry } }
-        : attempt.offersWake
-          ? { action: { label: t('answer.wake.confirm'), run: () => { void runAnswer(item, payload, { confirmedWake: true }) } } }
-          : {}),
+      ...(retry === undefined ? {} : { action: { label: t('answer.retry'), run: retry } }),
     })
     if (attempt.status === 'failed') {
       announcer.announceFailure(text)
@@ -1068,7 +1090,10 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
     if (pendingWake === null) return
     const pending = pendingWake
     setPendingWake(null)
-    void runAnswer(pending.item, pending.payload, { confirmedWake: true })
+    void runAnswer(pending.item, pending.payload, {
+      confirmedWake: true,
+      ...(pending.deliveryId === undefined ? {} : { deliveryId: pending.deliveryId }),
+    })
   }, [pendingWake, runAnswer])
 
   const cancelWake = useCallback((): void => {

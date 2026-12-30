@@ -43,7 +43,7 @@ describe('outcome notice: the claim is exactly what was observed', () => {
     expect(claimParagraph().textContent).toBe('Sent to Release review — it will pick this up next turn.')
     cleanup()
     render(<OutcomeNotice t={t} claim="recorded" session="Release review" />)
-    expect(claimParagraph().textContent).toBe('Saved — Release review is idle, so the agent will see this when it runs.')
+    expect(claimParagraph().textContent).toBe('Saved — not sent to Release review. The agent has not received it.')
     cleanup()
     render(<OutcomeNotice t={t} claim="unknown" session="Release review" />)
     expect(claimParagraph().textContent).toBe('We can’t tell whether the agent acted — check Release review.')

@@ -84,6 +84,19 @@ export type SettleResult =
   | { readonly kind: 'refused'; readonly code: string; readonly message: string; readonly deliveryId: string }
 
 /**
+ * True when the Host refused an unconfirmed send because waking the idle or
+ * cold session needs the user's explicit confirmation. The surface presents
+ * the wake confirmation and retries with the refused attempt's `deliveryId`.
+ * @param result - the outcome one answer attempt returned.
+ * @returns whether this outcome is the wake-confirmation refusal.
+ */
+export function isWakeConfirmationRefusal(
+  result: SettleResult,
+): result is Extract<SettleResult, { readonly kind: 'refused' }> {
+  return result.kind === 'refused' && result.code === 'confirmation-required'
+}
+
+/**
  * How one click would travel right now: the claim the button may make and
  * whether the click must be warned about spending a turn.
  */
