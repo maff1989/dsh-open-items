@@ -1920,13 +1920,18 @@ export function QueuePageV2(props: InboxPageProps): ReactNode {
                     sessionTitle={sessionTitle}
                     submitSignal={submitSignal}
                     onAnswer={(payload) => { void runAnswer(item, payload) }}
-                    onAllow={() => { void runAnswer(item, { type: 'approval', outcome: 'allow-once' }) }}
+                    // The shipped approval dialog names the session and the cost
+                    // of sending, so its explicit confirmation is the wake
+                    // consent for this decision.
+                    onAllow={() => {
+                      void runAnswer(item, { type: 'approval', outcome: 'allow-once' }, { confirmedWake: true })
+                    }}
                     onDeny={(note) => {
                       void runAnswer(item, {
                         type: 'approval',
                         outcome: 'deny',
                         ...(note === undefined ? {} : { note }),
-                      })
+                      }, { confirmedWake: true })
                     }}
                     onConfirmWake={wakeAttempt}
                     onCancelWake={cancelWake}

@@ -204,6 +204,20 @@ function questionItem(overrides: Partial<OpenItemRecord> = {}): OpenItemRecord {
   })
 }
 
+/** An authored approval (no live card): the decision travels as a session message. */
+function approvalItem(overrides: Partial<OpenItemRecord> = {}): OpenItemRecord {
+  return makeItem({
+    id: 'approval-1',
+    kind: 'approval',
+    title: 'Approve the release?',
+    detectedBy: ['tool'],
+    dedupeKey: 'authored|approval|session-1|raise-1',
+    source: { sessionId: 'session-1', sessionTitle: 'Mock query builder', turn: 4 },
+    reply: { controls: ['approve', 'deny'], freeText: false, requiresConfirm: false },
+    ...overrides,
+  })
+}
+
 /** One live prose candidate (the end-of-turn check's shape). */
 function candidateItem(overrides: Partial<OpenItemRecord> = {}): OpenItemRecord {
   return makeItem({
@@ -646,6 +660,74 @@ describe('selection and the triage loop', () => {
         payload: { type: 'text', text: 'resume it' },
         options: { confirmedWake: true },
       }])
+    })
+  })
+
+  it('sends an authored approval with confirmedWake after its dialog, without a dead wake step', async () => {
+    const item = approvalItem()
+    const next = makeItem({ id: 'next', title: 'Next item', firstSeenAt: 2_000 })
+    const page = createPageStore()
+    const { settle, answers } = fakeSettle({
+      planFor: () => messagePlan,
+      answer: async (target, payload, options) => {
+        answers.push({ itemId: target.id, payload, options })
+        return { kind: 'sent', reply, deliveryId: 'approval-sent' }
+      },
+    })
+    renderPage(new FakeInbox(readyState(makeSnapshot([item, next]))), page, { settle, refresh: vi.fn() })
+
+    fireEvent.click(rowSelect('Approve the release?'))
+    fireEvent.click(screen.getByRole('button', { name: t('answer.approval.allowTitle') }))
+    expect(answers).toHaveLength(0)
+    const dialog = screen.getByRole('dialog', { name: t('answer.approval.allowTitle') })
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: t('answer.approval.acknowledgeToSession') }))
+    fireEvent.click(within(dialog).getByRole('button', { name: t('answer.approval.allowConfirm') }))
+
+    await waitFor(() => {
+      expect(answers).toHaveLength(1)
+    })
+    expect(answers).toEqual([{
+      itemId: item.id,
+      payload: { type: 'approval', outcome: 'allow-once' },
+      options: { confirmedWake: true },
+    }])
+    expect(screen.queryByRole('group', { name: t('answer.wake.confirmTitle') })).toBeNull()
+    expect(screen.queryByRole('button', { name: t('answer.sending') })).toBeNull()
+    await waitFor(() => {
+      expect(page.getSnapshot().selectedId).toBe('next')
+    })
+  })
+
+  it('sends an authored denial with confirmedWake after its dialog, without a dead wake step', async () => {
+    const item = approvalItem({ id: 'approval-2', title: 'Deny the release?' })
+    const next = makeItem({ id: 'next-deny', title: 'Next after deny', firstSeenAt: 2_000 })
+    const page = createPageStore()
+    const { settle, answers } = fakeSettle({
+      planFor: () => messagePlan,
+      answer: async (target, payload, options) => {
+        answers.push({ itemId: target.id, payload, options })
+        return { kind: 'sent', reply, deliveryId: 'approval-denied' }
+      },
+    })
+    renderPage(new FakeInbox(readyState(makeSnapshot([item, next]))), page, { settle, refresh: vi.fn() })
+
+    fireEvent.click(rowSelect('Deny the release?'))
+    fireEvent.click(screen.getByRole('button', { name: t('row.action.deny') }))
+    expect(answers).toHaveLength(0)
+    const dialog = screen.getByRole('dialog', { name: t('answer.approval.denyTitle') })
+    fireEvent.click(within(dialog).getByRole('button', { name: t('answer.approval.denyConfirm') }))
+
+    await waitFor(() => {
+      expect(answers).toHaveLength(1)
+    })
+    expect(answers).toEqual([{
+      itemId: item.id,
+      payload: { type: 'approval', outcome: 'deny' },
+      options: { confirmedWake: true },
+    }])
+    expect(screen.queryByRole('group', { name: t('answer.wake.confirmTitle') })).toBeNull()
+    await waitFor(() => {
+      expect(page.getSnapshot().selectedId).toBe('next-deny')
     })
   })
 
