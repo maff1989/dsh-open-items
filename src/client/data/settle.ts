@@ -26,10 +26,12 @@
  * No surface here mutates item state directly: the Host route owns the durable
  * record, and every refusal is a returned value.
  *
- * The page owns the two things a click must not hide: `planFor` reports when a
- * message would resume an idle session and spend a turn (the surface warns
- * before the click and offers "Send & resume now"), and `answer` accepts the
- * idempotency key of the previous attempt so Retry reuses it.
+ * The page and the panel share the two things a click must not hide: `planFor`
+ * reports when a message would resume an idle session and spend a turn (the
+ * surface warns before the click and offers "Send & resume now"), and `answer`
+ * accepts the idempotency key of the previous attempt so Retry reuses it. A Host
+ * `confirmation-required` refusal leaves nothing persisted; the surface presents
+ * the same wake step and retries with the refused attempt's delivery id.
  *
  * @module dsh-open-items/client/data/settle
  */
@@ -393,9 +395,10 @@ export function createSettleController(deps: SettleDeps): SettleController {
    * message into the session, not a grant for the agent to settle retroactively.
    *
    * `confirmedWake` is the user's explicit "Send & resume now": without it the
-   * Host refuses to wake an idle session and records the answer instead, which
-   * the surface must never present as sent (and an approval decision is never
-   * recorded without being sent).
+   * Host refuses an idle or cold send with a `confirmation-required` refusal and
+   * persists nothing. The surface presents the wake step and retries with the
+   * refused attempt's `deliveryId`. An approval decision is never merely recorded:
+   * it is only ever sent to the session.
    */
   async function deliver(
     item: OpenItemRecord,

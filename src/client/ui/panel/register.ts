@@ -12,11 +12,12 @@
  *    session's id — the body never reads a "selected session" and can never
  *    list another session's items.
  *
- * No tab badge exists in the product: the only per-tab surfaces are the body and
- * a 28px title chip, and this registration deliberately does not use the title
- * seat (the count lives on the nav pill and the session header chip). Nothing
- * here opens the panel: opening is the user's action (`ctx.sidebarRight.openTab`
- * from the header chip), because opening reflows the conversation.
+ * No tab badge or count exists in the product: the only per-tab surfaces are the
+ * body and a 28px title chip, and this registration deliberately does not use the
+ * title seat. The body states its own current-chat counts. Nothing here opens the
+ * panel: the session-header action is the entry, and opening is the user's action
+ * through that action's opener (`ctx.sidebarRight.openTab` when the right sidebar
+ * exists), because opening reflows the conversation.
  *
  * @module dsh-open-items/client/ui/panel/register
  */
