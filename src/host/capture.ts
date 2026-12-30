@@ -80,7 +80,7 @@ export interface LiveSessionLike {
     readonly id?: string
     readonly createdAt?: number
     readonly cwd?: string
-    readonly origin?: 'subagent'
+    readonly origin?: string
     readonly delegationDepth?: number
     readonly parentSession?: string
   }

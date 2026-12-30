@@ -1,5 +1,37 @@
 ## [Unreleased]
 
+### DSH 0.4.0-rc.2, Node 24.22.3 and React 19 compatibility
+
+- **Runtime target.** `engines.dsh` is now `^0.4.0-rc.2` and `engines.node` is
+  `^24.22.3 || >=26.13.1`. All 27 DSH peer and development pins are `0.4.0-rc.2`,
+  Cordis and Schemastery move to `~4.3.0` / `~3.21.0`, and the browser half moves
+  to React 19. The package version remains `0.1.0-rc.3`; no release or tag has
+  been cut.
+- **Workspace identity.** Current workspace records expose `id` and
+  `defaultEnvironmentId` instead of `workspaceId` and `path`. The resolver reads
+  the directory through the registry's `environments.mainDirectory()` and keeps
+  the legacy record shape readable.
+- **Subagent roll-up.** Side and rewind conversations are treated as their own
+  roots rather than subagents. Subagent lineage falls back to the durable
+  `parentSession` when the runtime exposes no ownership test, and the ownership
+  test is still used when present.
+- **Session status carrier.** The settle controller reads the associated
+  `uiSession:sessionStatus` service key first and keeps the older
+  `uiSession.sessionStatus` property fallback.
+- **Tool host.** `open_items` declares `host: 'independent'`, so a Session on an
+  execution host can still use the inbox.
+- **Shortcut input.** Fixed-input observation ignores sequence resets and
+  terminal-region keys.
+- **Tooling.** Package checks validate the target engines and peer/development
+  pins. The screenshot harness reads the current theme stylesheets, allows a host
+  build without a separate vendor stylesheet, and resolves the primitives client
+  source for real-component previews.
+- **Known limitation.** The built-in Chat preset in `0.4.0-rc.2` does not include
+  `open_items` in its tool allowlist. The page, panel, pointer seats and capture
+  still work.
+- **Unchanged contracts.** The wire protocol, storage domain format, record
+  schema and fold/projection versions are unchanged.
+
 ### In-session pointer seats and the current-chat panel
 
 - **Turn-tail raise banner.** The completed Turn's tail now shows one line — the raised count and

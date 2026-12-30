@@ -168,6 +168,16 @@ describe('carrier detection', () => {
     expect(controller.capabilities()).toEqual({ clientSettle: true, hostSettle: false, message: true })
   })
 
+  it('reads the target Session status service by its associated service key', () => {
+    const status = new Map([['session-1', { pendingInteraction: liveApproval() }]])
+    const context: SettleContext = {
+      get: name => name === 'uiSession:sessionStatus' ? { getSnapshot: () => status } : undefined,
+    }
+    const { transport } = fakeTransport(r => appliedValue(approvalItem(), { type: 'approval', outcome: 'allow-once' }))
+    const controller = createSettleController({ context, transport, hello: () => hello(false) })
+    expect(controller.capabilities()).toEqual({ clientSettle: true, hostSettle: false, message: true })
+  })
+
   it('keeps every open item answerable and no closed item answerable', () => {
     const { transport } = fakeTransport(r => appliedValue(makeItem(), { type: 'text', text: 'x' }))
     const controller = createSettleController({ context: fakeContext(), transport, hello: () => hello(false) })

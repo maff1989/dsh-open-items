@@ -51,20 +51,22 @@ interface ShortcutsLike {
     }[]
     readonly group: 'application'
   }): () => void
-  observeFixedInput(listener: (input: {
-    readonly type: 'keydown'
-    readonly gesture: {
-      readonly code: string
-      readonly control: boolean
-      readonly alt: boolean
-      readonly shift: boolean
-      readonly meta: boolean
-      readonly repeat: boolean
-      readonly composing: boolean
-      readonly defaultPrevented: boolean
+  observeFixedInput(listener: (input:
+    | {
+      readonly type: 'keydown'
+      readonly gesture: {
+        readonly code: string
+        readonly control: boolean
+        readonly alt: boolean
+        readonly shift: boolean
+        readonly meta: boolean
+        readonly repeat: boolean
+        readonly composing: boolean
+        readonly defaultPrevented: boolean
+      }
+      readonly context: { readonly region: string; readonly modal: string | null }
     }
-    readonly context: { readonly region: string; readonly modal: string | null }
-  }) => void): () => void
+    | { readonly type: 'reset' }) => void): () => void
 }
 
 /** One fixed command definition (id, action, physical binding, keycap label). */
@@ -135,9 +137,10 @@ export function createShortcutSeam(ctx: Context, labelOf: (key: string) => strin
     }))
     disposers.push(service.observeFixedInput((input) => {
       if (hooks === undefined || !hooks.isEnabled()) return
+      if (input.type === 'reset') return
       const { gesture } = input
       if (gesture.repeat || gesture.composing || gesture.defaultPrevented) return
-      if (input.context.region === 'editable' || input.context.modal !== null) return
+      if (input.context.region === 'editable' || input.context.region === 'terminal' || input.context.modal !== null) return
       const spec = SPECS.find(candidate => matches(candidate, gesture, primaryOf(service)))
       if (spec !== undefined) hooks.onShortcut(spec.action)
     }))

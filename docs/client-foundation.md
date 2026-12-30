@@ -42,10 +42,10 @@ platform modules external, inlines everything else, and wraps the result.
 
 1. registers under `id: "dsh-open-items"` through `window.__ModuleLoader__.load`;
 2. is a `factory: (require) => …` that returns `module.exports`;
-3. requires only specifiers from `PLATFORM_MODULES` (mirrors
-   `packages/client/web/src/platform.ts` in rc.1 — react, react/jsx-runtime,
-   react-dom, cordis, zod, tanstack-virtual, dsh-client-store, -ui-slots,
-   -ui-primitives, -ui-dockkit);
+3. requires only specifiers from `PLATFORM_MODULES` (mirrors the browser module
+   table in DSH `0.4.0-rc.2` — react, react/jsx-runtime, react-dom,
+   react-dom/client, cordis, zod, @tanstack/react-virtual, dsh-client-store,
+   -ui-slots, -ui-primitives, -ui-dockkit);
 4. requires both `react` and `react/jsx-runtime` (JSX must not be inlined), and
    never inlines a React build;
 5. imports no `node:` builtin (the browser half has none);
@@ -270,16 +270,18 @@ the static style audit; the remaining phase 2 (`AnimatedRows`, page
 
 ## Tests
 
-`tests/client/**` with vitest (full suite at the Phase 7 gate: **101 files,
-1,607 passed, 3 skipped**): page store, derivations + counts invariant,
+`tests/client/**` with vitest (full suite at the 0.4.0-rc.2 compatibility gate:
+**103 files, 1,612 passed, 3 skipped**): page store, derivations + counts invariant,
 transport envelope/error mapping, every row variant, page loading/empty/offline
 states and the workspace lens, nav badge, register paging/filters/export, card
 and panel suites, and the `en`/`zh` dictionary parity. Component suites are jsdom
 (`// @vitest-environment jsdom`) and mock
 `@deepseek-ai/dsh-client-ui-primitives` with a local stand-in
-(`tests/client/primitives-mock.tsx`): at runtime the real package is a platform
-module whose published entry imports `clsx`, which this package does not install
-(the precedent plugin solves the same boundary the same way). The suites cover
+(`tests/client/primitives-mock.tsx`): in `0.4.0-rc.2` the package root is an
+empty Host entry while the browser module table resolves the root specifier to
+the client entry, so the mock follows the browser resolution without bundling
+the real primitives into tests. The screenshot harness aliases the same
+specifier to the installed package's client source entry. The suites cover
 primitive-usage DOM assertions, paging/counts/keyboard/nav-since/empty-scan,
 History/export/settings and single-detail behaviour.
 

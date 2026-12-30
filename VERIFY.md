@@ -4,6 +4,10 @@
 evidence is §11. The sections below it are the earlier rc2 conformance-and-truth record (§1–§10,
 2026-11-14) and stay as written.
 
+**Unreleased compatibility pass:** DSH `0.4.0-rc.2`, Node v24.22.3 and React 19
+evidence is in §12 (2026-12-29). The package version remains `0.1.0-rc.3`; no tag
+or release was cut.
+
 Verification record for the rc2 release of `dsh-open-items` — the
 conformance-and-truth pass — **plus §9, the evidence for the 2026-11-14
 founding-goal remediation** (shipped in the working tree as an unreleased build:
@@ -793,3 +797,98 @@ part of that reviewer pass. Phase 8 stays *in review* until then. The release it
   live dogfood on the running install, and any claim that the 23-item candidate backlog clears in
   two minutes (structural evidence: 24 open candidates in 20 same-session groups; cross-session
   duplicate summarisation remains deferred).
+
+## 12. Unreleased compatibility pass — DSH 0.4.0-rc.2 / Node 24.22.3 / React 19 (2026-12-29)
+
+This pass moves the runtime target without cutting a release. Environment: Linux,
+Node **v24.22.3**, DSH **0.4.0-rc.2**, React **19.3.1**, pnpm **11.28.11**,
+package version **0.1.0-rc.3**. The worktree was based on `main` at
+`a9cb96a37b85cf5accb6600d60d962a5e85e1fa8`. Dependency installation used a
+worktree-local store; the live `~/.dsh` profile and store were not modified.
+
+### 12.1 Command ladder
+
+| # | Command | Result |
+|---|---------|--------|
+| 1 | `./node_modules/.bin/tsc -p tsconfig.json --noEmit` | **PASS** — exit 0, no diagnostics |
+| 2 | `./node_modules/.bin/vitest run` | **PASS** — 103 files, **1,612 passed**, 3 skipped, 0 failed |
+| 3 | `node scripts/style-audit.mjs --strict` | **PASS** — `0 high, 0 medium, 0 low; justified: 0` |
+| 4 | `node docs/tools/check-docs.mjs` | **PASS** — 47 documents, sections/links/vocabulary OK |
+| 5 | `node scripts/build.mjs` | **PASS** — host **330.9 KiB**; client **358.0 KiB** (budget 400 KiB), module-table contract OK |
+| 6 | `node scripts/smoke.mjs` | **PASS** — built host mounted on a fake storage domain; raise/list/resolve/dismiss; **0 session-log writes** |
+| 7 | `node scripts/a11y-audit.mjs --strict` | **PASS** — 0 high, 0 medium, 0 low |
+| 8 | `node scripts/package-check.mjs` | **PASS** — `dsh-open-items@0.1.0-rc.3`, 60 payload files, 29 pinned peers |
+| 9 | `OI_PERF=1 ./node_modules/.bin/vitest run tests/perf` | **PASS** — 2 passed, 1 skipped; **15,043 events/s**, projected **6.5 s**; read-path p95 2.18 ms snapshot / 2.12 ms resolved page / 0.44 ms register page |
+| 10 | `node scripts/ui-shots.mjs --widths=1440` | **PASS** — **76/76** screenshots across all scenario families at 1440, including 200 % zoom and RTL release shots; no console errors or missing images |
+| 11 | Two consecutive `node scripts/build.mjs` runs | **PASS** — host and client artifacts byte-identical |
+
+The full-suite count includes the compatibility tests added in this pass:
+current workspace records resolved through `defaultEnvironmentId` and the registry
+environment API, legacy workspace records, side/rewind origin roots, subagent
+roll-up without an ownership test, the associated `uiSession:sessionStatus`
+service key, the host-independent tool declaration, and fixed-input reset and
+terminal guards.
+
+### 12.2 Compatibility changes and migration notes
+
+Guide basis: the target upgrade index and every applicable guide from
+`v0.2.2-rc.5` through `v0.4.0-alpha.3` (the `v0.4.0-rc.2` guide directory
+describes changes after this target), plus the earlier binding guides for module
+metadata, package exports, session status, engine requirements, subagent runtime
+ownership and client packages. Skipped guides covered CUA/desktop, Forge, office,
+schedule/webhook, voice, model catalogs, agent teams, PTC, SDK, compaction,
+subagent parent/result options, search/scroll and persistence internals; none
+name a surface this host or client uses.
+
+- **Target and pins.** `engines.dsh` is `^0.4.0-rc.2`; `engines.node` is
+  `^24.22.3 || >=26.13.1`; all 27 DSH peer and development pins are
+  `0.4.0-rc.2`; Cordis and Schemastery are `~4.3.0` / `~3.21.0`; React and React
+  DOM are `^19.3.1`, with `@types` at `~19.3`. `@deepseek-ai/dsh-client-store` is
+  published at `0.4.0-rc.2` and remains a peer/development dependency even though
+  the installed runtime does not ship that package directory.
+- **Workspace host shape.** Current workspace records expose `id` and
+  `defaultEnvironmentId` rather than `workspaceId`/`path`. The host and capture
+  resolvers read the directory through `workspaceRegistry.environments.mainDirectory`
+  and keep accepting the legacy record shape.
+- **Agent roll-up.** The current registry has no `isOwnedBy`. The contract now
+  makes it optional, uses it when present, and otherwise follows the durable
+  `parentSession` only for `origin: subagent`. Side and rewind conversations are
+  treated as their own roots.
+- **Session status carrier.** The settle controller reads the associated
+  `uiSession:sessionStatus` service key first and retains the older
+  `uiSession.sessionStatus` property fallback.
+- **Tool host.** `open_items` declares `host: 'independent'` so execution-host
+  sessions can use it.
+- **Fixed input.** The shortcut observer ignores reset inputs and terminal-region
+  keys.
+- **Client modules.** No slot or service name changed. The
+  `@deepseek-ai/dsh-client-ui-primitives` root is now an empty Host entry in Node
+  while the browser module table maps it to the client entry; imports were kept at
+  the root specifier deliberately, all test mocks continue to intercept it, and
+  the screenshot harness aliases it to the installed client source for real
+  component rendering.
+- **Unchanged formats.** Wire protocol 1, storage domain 1, record schema 3 and
+  fold/projection versions 2/2 are unchanged.
+
+### 12.3 Isolated profile composition
+
+An isolated profile was composed under a temporary `DSH_HOME` using the built
+worktree as a linked bundle. `dsh --profile compat --dump-config` exited 0 and
+showed the `open-items` row with the expected configuration, with no skipped-bundle
+warning. This confirms target version acceptance and bundle composition; no live
+GUI or Session was started, and the live `web` profile was not touched.
+
+### 12.4 Not claimed / remaining owner actions
+
+- The live GUI pass, a real Session activation against the live store, and the
+  manual accessibility and usability passes remain with the owner. Start the
+  isolated profile only with its own `DSH_HOME`, or reinstall the plugin on the
+  owner's target profile and restart the process.
+- The target update is **target-only**. A dual 0.2.2/0.4 build would require
+  compatibility shims for the workspace environment API, `SessionOrigin` and
+  subagent ownership rules, the associated session-status service key, React 19,
+  and the Node engine floor; this branch does not provide them.
+- The built-in Chat preset in `0.4.0-rc.2` does not expose `open_items`. Capture,
+  the page, the panel and the pointer seats are unaffected.
+- The package version stays `0.1.0-rc.3`; the work is local, with no push, tag or
+  publish. The next version is an owner decision.

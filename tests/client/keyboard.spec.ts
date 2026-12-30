@@ -7,6 +7,7 @@ function contextOf(platform: string): {
   ctx: { get(name: string): unknown; inject(deps: string[], callback: (scope: unknown) => () => void): unknown }
   registered: string[]
   fire: (gesture: Record<string, unknown>, region?: string) => void
+  reset: () => void
 } {
   const registered: string[] = []
   let listener: ((input: never) => void) | undefined
@@ -37,6 +38,9 @@ function contextOf(platform: string): {
         gesture: { repeat: false, composing: false, defaultPrevented: false, control: false, alt: false, shift: false, meta: false, ...gesture },
         context: { region, modal: null },
       } as never)
+    },
+    reset: () => {
+      listener?.({ type: 'reset' } as never)
     },
   }
 }
@@ -71,5 +75,15 @@ describe('keyboard seam', () => {
     fire({ code: 'KeyJ', defaultPrevented: true })
     expect(actions).toEqual([])
     expect(seam.keys().send).toEqual(['Ctrl', '↵'])
+  })
+
+  it('ignores sequence resets and terminal input', () => {
+    const { ctx, fire, reset } = contextOf('macos')
+    const seam = createShortcutSeam(ctx as never, key => key)
+    const actions: string[] = []
+    seam.bind({ isEnabled: () => true, onShortcut: action => actions.push(action) })
+    reset()
+    fire({ code: 'KeyJ' }, 'terminal')
+    expect(actions).toEqual([])
   })
 })

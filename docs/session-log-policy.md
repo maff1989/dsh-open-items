@@ -51,7 +51,7 @@ reserved for in-repository experimental packages
 > repository check can inspect them.
 
 There is **no registration API** for event types: `KNOWN_SESSION_EVENT_TYPES` is
-a generated `ReadonlySet` and the installed `0.2.2-rc.1`
+a generated `ReadonlySet` and the installed `0.4.0-rc.2`
 `@deepseek-ai/dsh-session` exposes no `registerEventType`/`registerSessionEvent`.
 The `ignorable` marker is the only compatibility mechanism, and it exists on the
 `SessionEvent` envelope written by the restricted channel above.

@@ -65,6 +65,24 @@ describe('snapshots', () => {
     expect(workspaceRefOf({ id: 'ws-9', title: '  ', path: '' })).toEqual({ workspaceId: 'ws-9' })
     expect(workspaceRefOf({ id: 'ws-9' })).toEqual({ workspaceId: 'ws-9' })
   })
+
+  it('resolves the directory from the default environment when the record has no path', () => {
+    const registry = {
+      list: () => [],
+      environments: { mainDirectory: (id: string) => id === 'env-1' ? '/work/current' : '/other' },
+    }
+    expect(workspaceRefOf({ id: 'ws-9', title: 'Current', defaultEnvironmentId: 'env-1' }, registry))
+      .toEqual({ workspaceId: 'ws-9', title: 'Current', path: '/work/current' })
+  })
+
+  it('keeps the id and title when the workspace environment is gone', () => {
+    const registry = {
+      list: () => [],
+      environments: { mainDirectory: () => { throw new Error('environment gone') } },
+    }
+    expect(workspaceRefOf({ id: 'ws-9', title: 'Kept', defaultEnvironmentId: 'env-gone' }, registry))
+      .toEqual({ workspaceId: 'ws-9', title: 'Kept' })
+  })
 })
 
 describe('live registry and degradation', () => {
@@ -77,6 +95,20 @@ describe('live registry and degradation', () => {
     expect(resolve('s-a')?.title).toBe('Before')
     title = 'After'
     expect(resolve('s-a')?.title).toBe('After')
+  })
+
+  it('uses the default environment for a current workspace record', () => {
+    const registry = {
+      list: () => [{
+        id: 'ws-current',
+        title: 'Current',
+        defaultEnvironmentId: 'env-1',
+        sessionIds: ['s-a'],
+      }],
+      environments: { mainDirectory: (id: string) => id === 'env-1' ? '/work/current' : '/other' },
+    }
+    expect(createWorkspaceResolver(registry)('s-a'))
+      .toEqual({ workspaceId: 'ws-current', title: 'Current', path: '/work/current' })
   })
 
   it('resolves Ungrouped when no workspace capability is mounted', () => {

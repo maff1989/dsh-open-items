@@ -70,6 +70,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { statSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -80,8 +81,14 @@ const CACHE = join(ROOT, '.plans', 'ux-remediation', 'shots', '.cache')
 const SHOTS = join(ROOT, '.plans', 'ux-remediation', 'shots')
 const CHROMIUM = process.env.CHROMIUM ?? '/usr/bin/chromium'
 const HTML = join(CACHE, 'preview.html')
+const INSTALL_DIR = process.env.DSH_INSTALL_DIR
+  ?? '/home/matthew/.nvm/versions/node/v24.22.3/lib/node_modules/@deepseek-ai/dsh'
 const HOST_ROOT = process.env.DSH_HOST_ROOT
-  ?? '/home/matthew/.nvm/versions/node/v24.22.2/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai'
+  ?? join(INSTALL_DIR, 'node_modules', '@deepseek-ai')
+const PRIMITIVES_SOURCE = join(
+  dirname(createRequire(import.meta.url).resolve('@deepseek-ai/dsh-client-ui-primitives/package.json')),
+  'src', 'client', 'index.ts',
+)
 
 const WIDTHS = [1440, 1080, 880, 640, 390, 320]
 const THEMES = ['light', 'dark']
@@ -328,12 +335,13 @@ export function defaultJavaScriptRegexConstructor() { return null }`),
 }
 export default Anser`),
   'mdast-util-from-markdown': stub('export function fromMarkdown() { return { type: \'root\', children: [] } }'),
-  'mdast-util-gfm': stub('export function gfmFromMarkdown() { return {} }'),
+  'mdast-util-gfm': stub('export function gfmFromMarkdown() { return {} }\nexport function gfmToMarkdown() { return {} }'),
+  'mdast-util-to-markdown': stub('export function toMarkdown() { return \'\' }'),
   'mdast-util-math': stub('export function mathFromMarkdown() { return {} }'),
   'micromark-extension-gfm': stub('export function gfm() { return {} }'),
   'micromark-extension-math': stub('export function math() { return {} }'),
   'micromark-core-commonmark': stub('export const attention = {}'),
-  'micromark-util-character': stub('export const markdownLineEnding = /\\r?\\n/\nexport const unicodePunctuation = /[!-/:-@[-`{-~]/'),
+  'micromark-util-character': stub('export const markdownLineEnding = /\\r?\\n/\nexport const markdownLineEndingOrSpace = /[\\r\\n\\t ]/\nexport const unicodePunctuation = /[!-/:-@[-`{-~]/\nexport const unicodeWhitespace = /\\s/\nexport const asciiAlphanumeric = /[A-Za-z0-9]/'),
   'micromark-util-classify-character': stub('export function classifyCharacter() { return 0 }'),
   'micromark-util-symbol': stub('export const codes = {}\nexport const constants = {}\nexport const types = {}'),
   'micromark-factory-space': stub('export function factorySpace() { return undefined }'),
@@ -392,6 +400,7 @@ export const produceWithPatches = (base, recipe) => [produce(base, recipe), [], 
 const stubPlugin = {
   name: 'ui-shots-stubs',
   setup(builder) {
+    builder.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives(\/client)?$/ }, () => ({ path: PRIMITIVES_SOURCE }))
     builder.onResolve({ filter: /^@shikijs\/langs(\/.*)?$/ }, args => ({ path: args.path, namespace: 'ui-shots-stub' }))
     builder.onResolve({ filter: /.*/ }, (args) => {
       if (Object.hasOwn(STUBS, args.path)) return { path: args.path, namespace: 'ui-shots-stub' }

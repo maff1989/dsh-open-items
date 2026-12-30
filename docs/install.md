@@ -11,6 +11,11 @@ remediation release). Previous baselines: rc2 (`0.1.0-rc.2`, tag `v0.1.0-rc.2`,
 > described below are part of the unreleased follow-up recorded in `CHANGELOG.md` under
 > `[Unreleased]`; the install steps and package format are unchanged from rc.3. The rc.3
 > release record in `VERIFY.md` describes the surfaces as they were at that release.
+>
+> **Unreleased runtime compatibility:** the same build targets DeepSeek Harness
+> `0.4.0-rc.2`, Node.js `^24.22.3 || >=26.13.1` and React 19. It is target-only (no
+> 0.2.2 dual support), and the package version remains `0.1.0-rc.3` until the release
+> owner chooses a new version. No release, tag or publish is part of this update.
 
 Shipped in rc2: durable store, capture folds + bounded backfill (live drive now
 root-only, workspace-stamped with a cursor-coverage watermark), the exact Fetch
@@ -53,8 +58,8 @@ enabled per deployment with the config keys below, not by this install alone.
 ## 0. Prerequisites
 
 ```bash
-node --version      # >= 24.9.0 (engines)
-dsh --version       # 0.2.2-rc.1 (engines.dsh: >=0.2.2-rc.1 <0.3.0)
+node --version      # ^24.22.3 || >=26.13.1 (engines)
+dsh --version       # 0.4.0-rc.2 (engines.dsh: ^0.4.0-rc.2)
 ```
 
 Build the package first (host bundle + client bundle; `pnpm` is fine in a normal
@@ -140,7 +145,7 @@ What you should see:
 
 | Surface | Expected behaviour |
 | --- | --- |
-| Boot (host core) | Boot log line above; `open_items` tool callable in any chat; `$DSH_HOME/storages/open_items/` created; sessions still resume normally. |
+| Boot (host core) | Boot log line above; `open_items` tool offered to presets whose tool allowlist includes it (the built-in Chat preset does not in `0.4.0-rc.2`); `$DSH_HOME/storages/open_items/` created; sessions still resume normally. |
 | Sidebar + inbox page | An **Open items** row opens the page: the flat urgency-first **Needs you** queue, **Review** for suggestions, **History** for the journal (Waiting on the agent band, paging, "earlier records pruned"), with Snoozed as a filter, one filter band and grouping by session/workspace. The nav row carries a **dot** for new items; the counts are on the page's section strip (OD-16 keeps the nav row dot-only). |
 | In-session pointer seats | The **raise banner** at the Turn tail is one line: the Turn's raised count plus **Review**. The `open_items` tool row is the same counted pointer for a raise and a quiet summary for any other result. Neither shows item rows, a pager, options or answer controls. Both open the current chat's panel at the item (session-scoped page fallback). |
 | Session header | An icon-only **Open items** action is always present in the session header; it opens the current chat's panel. No count, no guide entry, no auto-open. |
@@ -360,7 +365,7 @@ DSH stopped.
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
 | Launcher prints `profile bundle "dsh-open-items" ... skipped: ... declares no dsh.bundle` | installed an older/unbuilt copy, or the path points at the wrong directory | `dsh plugin --profile web remove dsh-open-items`, rebuild (`pnpm run build`), re-add |
-| Bundle skipped with an `engines.dsh` / compatibility message | DSH version outside `>=0.2.2-rc.1 <0.3.0` | use the matching DSH rc.1 runtime, or update the plugin's engines with the release owner |
+| Bundle skipped with an `engines.dsh` / compatibility message | DSH version outside `^0.4.0-rc.2` | use the supported DSH `0.4.0-rc.2` target, or update the plugin's engines with the release owner |
 | pnpm reports missing peers during `dsh plugin add` | profiles disable automatic peer installation | do not install peers globally; report the warning — peers are the DSH runtime packages the profile already has |
 | `pnpm` fails with `EROFS` / read-only store | global pnpm store is read-only (sandbox) | run `pnpm install` in the plugin directory with a writable store (`--store-dir`), or outside the sandbox |
 | Boot log has no `open items ready` line | plugin row not applied (row/tool conflict, patch not composed) | check `--dump-config`, look for the skipped-bundle line, check `$DSH_HOME/logs` |

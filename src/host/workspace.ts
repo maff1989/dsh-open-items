@@ -20,15 +20,25 @@ export const UNGROUPED_LABEL = 'Ungrouped'
 
 /** The minimal workspace shape the resolver reads. */
 export interface WorkspaceLike {
-  readonly id: string
+  /** Current runtime record id. */
+  readonly id?: string
+  /** Wire-view id carried by older records and test fixtures. */
+  readonly workspaceId?: string
+  /** Directory held directly by older registries. */
   readonly path?: string
   readonly title?: string
+  /** Environment whose main directory is the workspace's current directory. */
+  readonly defaultEnvironmentId?: string
   readonly sessionIds?: readonly string[]
 }
 
 /** The minimal workspace registry shape the resolver reads. */
 export interface WorkspaceRegistryLike {
   list(): readonly WorkspaceLike[]
+  /** Environment reader; current registries resolve a workspace's directory here. */
+  readonly environments?: {
+    mainDirectory(environmentId: string): string
+  }
 }
 
 /** Resolve one session's workspace membership. */
@@ -42,11 +52,25 @@ export type WorkspaceResolver = (sessionId: string) => WorkspaceRef | undefined
  * @param workspace - registry entity (or a structural stand-in).
  * @returns the snapshot to store on the item.
  */
-export function workspaceRefOf(workspace: WorkspaceLike): WorkspaceRef {
+export function workspaceRefOf(workspace: WorkspaceLike, registry?: WorkspaceRegistryLike): WorkspaceRef {
+  const workspaceId = typeof workspace.id === 'string' && workspace.id.trim() !== ''
+    ? workspace.id.trim()
+    : typeof workspace.workspaceId === 'string' && workspace.workspaceId.trim() !== ''
+      ? workspace.workspaceId.trim()
+      : undefined
   const title = workspace.title?.trim()
-  const path = workspace.path?.trim()
+  let path = workspace.path?.trim()
+  if ((path === undefined || path === '') && registry?.environments !== undefined
+    && typeof workspace.defaultEnvironmentId === 'string' && workspace.defaultEnvironmentId !== '') {
+    try {
+      const directory = registry.environments.mainDirectory(workspace.defaultEnvironmentId)
+      if (typeof directory === 'string' && directory.trim() !== '') path = directory.trim()
+    } catch {
+      // A workspace whose environment is gone keeps its title and id.
+    }
+  }
   return {
-    workspaceId: workspace.id,
+    ...workspaceId === undefined ? {} : { workspaceId },
     ...title === undefined || title === '' ? {} : { title },
     ...path === undefined || path === '' ? {} : { path },
   }
@@ -62,12 +86,15 @@ export function workspaceRefOf(workspace: WorkspaceLike): WorkspaceRef {
  * @returns a resolver returning the membership snapshot, or undefined for
  *   Ungrouped.
  */
-export function resolverFrom(workspaces: readonly WorkspaceLike[]): WorkspaceResolver {
+export function resolverFrom(
+  workspaces: readonly WorkspaceLike[],
+  registry?: WorkspaceRegistryLike,
+): WorkspaceResolver {
   const ordered = [...workspaces]
   return (sessionId: string): WorkspaceRef | undefined => {
     if (sessionId === '') return undefined
     for (const workspace of ordered) {
-      if (workspace.sessionIds?.includes(sessionId) === true) return workspaceRefOf(workspace)
+      if (workspace.sessionIds?.includes(sessionId) === true) return workspaceRefOf(workspace, registry)
     }
     return undefined
   }
@@ -87,7 +114,7 @@ export function resolverFrom(workspaces: readonly WorkspaceLike[]): WorkspaceRes
 export function createWorkspaceResolver(registry: WorkspaceRegistryLike | undefined): WorkspaceResolver {
   return (sessionId: string): WorkspaceRef | undefined => {
     if (registry === undefined) return undefined
-    return resolverFrom(registry.list())(sessionId)
+    return resolverFrom(registry.list(), registry)(sessionId)
   }
 }
 

@@ -213,6 +213,13 @@ describe('argument validation', () => {
   })
 })
 
+describe('tool host declaration', () => {
+  it('is host-independent so an execution-host session can still use the inbox', async () => {
+    const harness = await setup()
+    expect(harness.tool.definition.host).toBe('independent')
+  })
+})
+
 describe('render and card metadata', () => {
   it('renders bounded untrusted text and a lossless CardMeta v2 payload', async () => {
     const harness = await setup()
@@ -399,6 +406,40 @@ describe('subagent roll-up', () => {
 
     const value = await run(harness, { action: 'raise', title: 'Durable lineage?' }, execAs(child))
     expect(harness.store.get(value.items[0]!.id)?.source.sessionId).toBe('root-1')
+  })
+
+  it('rolls up a subagent when the registry exposes no ownership test', async () => {
+    const root = fakeAgent('root-1')
+    const child = fakeAgent('child-1', 'root-1')
+    const registry: AgentRegistryLike = {
+      list: () => [root, child],
+      get: id => id === 'root-1' ? root : id === 'child-1' ? child : undefined,
+    }
+    const harness = await setup({ agents: registry })
+
+    const value = await run(harness, { action: 'raise', title: 'Durable target lineage?' }, execAs(child))
+    expect(harness.store.get(value.items[0]!.id)?.source.sessionId).toBe('root-1')
+  })
+
+  it.each(['side', 'rewind'] as const)('treats a %s conversation as its own root', async (origin) => {
+    const root = fakeAgent('root-1')
+    const branchId = `${origin}-1`
+    const branch: AgentLike = {
+      id: branchId,
+      session: { id: branchId, header: { parentSession: 'root-1', origin } },
+    }
+    const registry: AgentRegistryLike = {
+      list: () => [root, branch],
+      get: id => id === 'root-1' ? root : id === branchId ? branch : undefined,
+    }
+    const harness = await setup({ agents: registry })
+
+    const value = await run(harness, { action: 'raise', title: `${origin} choice?` }, execAs(branch))
+    const id = value.items[0]!.id
+    expect(harness.store.get(id)?.source.sessionId).toBe(branchId)
+    const resolved = await run(harness, { action: 'resolve', id, answer: 'yes' }, execAs(branch))
+    expect(resolved.reason).toBeUndefined()
+    expect(resolved.items[0]?.state).toBe('awaiting')
   })
 
   it('never fails a raise over a title reader that throws', async () => {

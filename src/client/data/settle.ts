@@ -223,8 +223,11 @@ export function createSettleController(deps: SettleDeps): SettleController {
 
   /** The shipped Session status observable, or undefined when this Client lacks it. */
   function statusMap(): { get(key: string): unknown } | undefined {
+    const direct = context.get('uiSession:sessionStatus')
     const uiSession = context.get('uiSession')
-    const status = isRecord(uiSession) ? uiSession['sessionStatus'] : undefined
+    const status = direct !== undefined
+      ? direct
+      : isRecord(uiSession) ? uiSession['sessionStatus'] : undefined
     const getSnapshot = methodOf(status, 'getSnapshot')
     if (getSnapshot === undefined) return undefined
     const snapshot = getSnapshot.call(status)

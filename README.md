@@ -2,10 +2,10 @@
 
 **One place for the decisions waiting on you.** A DeepSeek Harness plugin that keeps a durable register of the decisions, approvals, questions and blockers an agent session leaves open — so you can answer them from one place, days later, without reopening the chat.
 
-> **Status:** `0.1.0-rc.3` — release candidate, pre-1.0 · DeepSeek Harness `>=0.2.2-rc.1 <0.3.0` · Node.js `>=24.9.0` · MIT.
+> **Status:** `0.1.0-rc.3` — release candidate, pre-1.0 · DeepSeek Harness `^0.4.0-rc.2` · Node.js `^24.22.3 || >=26.13.1` · MIT.
 > Local-first: items live under your `DSH_HOME`, never in the Session log, and nothing leaves the machine unless you configure and opt in to model-assisted extraction.
 >
-> **Follow-up in progress:** the pointer seats, session-header entry and current-chat panel described below are recorded under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md); they are not part of the rc.3 release record.
+> **Unreleased updates:** the pointer seats, session-header entry and current-chat panel described below, plus the DSH `0.4.0-rc.2` / Node 24.22.3 / React 19 compatibility update, are recorded under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md). The package version stays `0.1.0-rc.3`; no new release or tag has been cut.
 
 ## Why this exists
 
@@ -35,8 +35,8 @@ A few principles shape it:
 
 ## Requirements
 
-- **DeepSeek Harness** `0.2.2-rc.1` with the web GUI — the tested target. The plugin's `engines.dsh` range is `>=0.2.2-rc.1 <0.3.0`, and it composes the published `0.2.2-rc.1` seams.
-- **Node.js** `>=24.9.0` and **pnpm** on `PATH` (pnpm 11 is the tested version).
+- **DeepSeek Harness** `0.4.0-rc.2` with the web GUI — the tested target. The plugin's `engines.dsh` range is `^0.4.0-rc.2`, and it composes that release's published seams. It is not dual-supported on the 0.2.2 line.
+- **Node.js** `^24.22.3 || >=26.13.1` and **pnpm** on `PATH` (pnpm 11 is the tested version).
 - **One DSH process per `DSH_HOME`**: the store assumes a single owning Host process and does not lock across processes.
 - The package is **private and not published to npm** — install it from a checkout.
 
@@ -147,7 +147,7 @@ User preferences are the three settings questions described in [Using it](#using
 - **Capture is bounded and resumable.** A startup backfill covers recent root sessions (200 sessions / 90 days), a periodic re-scan catches closures that happened outside the live process, and a live fold handles each session as it commits. All detection state is checkpointed beside a per-session cursor.
 - **Delivery is evidenced, not optimistic.** Three tracks — settle the shipped live card, ask the Host to settle a continued question, or send a session message (steer a running turn, or wake an idle one only with explicit confirmation). An unconfirmed explicit send that would wake an idle or cold session is refused with `confirmation-required` before any write; the surface repeats the wake step with the same delivery id. Each attempt records its track, state, evidence and failure reason; "unknown" is never reported as success. A pure record appends no delivery attempt and is not next-turn acknowledgement-eligible unless the model recorded the answer from the session.
 - **Three independent versions.** The wire protocol (`1`), the durable domain format (`1`) and the record schema (`3`) version separately and are reported by the identity probe; a skew is surfaced as a truthful restart banner rather than a silently stale list. Migrations are idempotent and never fatal, and corrupt records are quarantined instead of failing the store.
-- **TypeScript ESM, React 18 browser half, Cordis services, esbuild bundles.** The host bundle and the client bundle are built locally; the client stays under a 400 KiB contract, and the built host bundle is smoke-tested on fake services inside `pnpm verify`.
+- **TypeScript ESM, React 19 browser half, Cordis services, esbuild bundles.** The host bundle and the client bundle are built locally; the client stays under a 400 KiB contract, and the built host bundle is smoke-tested on fake services inside `pnpm verify`.
 
 ## Current limitations
 
@@ -165,6 +165,7 @@ User preferences are the three settings questions described in [Using it](#using
 - **The panel is current-chat only.** It lists this chat's Needs-you cards and its waiting count; Review, History and cross-session counts live on the page. It does not read the register or a global capability probe.
 - **One Host process per store.** There is no cross-process locking, so do not share a `DSH_HOME` store between concurrent DSH processes.
 - **Settings has no programmatic doorway.** The host owns the Settings shell, so the pointer from Review is copy, not a control that opens the section.
+- **The built-in Chat preset does not offer the tool.** In DSH `0.4.0-rc.2` the built-in Chat mode's tool allowlist excludes `open_items`, so agents there cannot raise or settle items through the model tool. Capture, the page, the panel and the pointer seats still work; use an agent preset that includes the tool when you need the model-facing actions.
 - **Part of the keyboard map is deferred:** option keys, open-session and focus-filter are not bound; movement, opening, clearing, sending, snooze, dismiss and the shortcut sheet are.
 - **Extraction is unverified against a live provider.** The opt-in model-assisted extraction path is wired and bounded but was not exercised against a live provider in this work.
 

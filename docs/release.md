@@ -11,6 +11,13 @@ the package cannot write `~/.dsh`, so the install step is a documented handoff
 - `package.json` `version` is the release version (semver). **Current release: `0.1.0-rc.3` (tag `v0.1.0-rc.3`, 2026-11-16)** — the UX-remediation release (phases 0–8); evidence in [`VERIFY.md`](../VERIFY.md) §11. Previous baselines: `0.1.0-rc.2` (tag `v0.1.0-rc.2`, 2026-11-14 owner re-tag; conformance-and-truth release) and `0.1.0-rc.1` (tag `v0.1.0-rc.1`). Do not re-point a published tag without an owner decision.
 - **UX-remediation release (`0.1.0-rc.3`, 2026-11-16):** phases 0–8 (triage page, in-session raise card and panel digest, Review/deferral, History/export, consent page) are recorded under `CHANGELOG.md` `[0.1.0-rc.3]` and evidenced in `VERIFY.md` §11. It ships built `lib/` to the linked profile and needs one app restart. The earlier founding-goal build (D1–D6) was tagged **v0.1.0-rc.2**; do not re-point it.
 - **Round-2 addendum (same unreleased build):** a durable backfill report (`meta` key `backfill`; no domain bump) and **opt-in, deployment-configured model-assisted extraction**. Extraction is **off by default**; it cannot run unless the deployment sets both `extractionProvider` and `extractionModel` **and** the user enables the Settings toggle. With either missing, nothing leaves the machine. It was **not exercised against a live provider** in this work, so do not describe it as validated end-to-end. Config keys/defaults/bounds are in [`install.md`](install.md) §1 and the plugin README config table; privacy/egress is in [consent-and-egress.md](contexts/model-contract/specs/consent-and-egress.md) and `VERIFY.md` §9.
+- **Unreleased runtime compatibility update:** the build targets DSH `0.4.0-rc.2`
+  only (`engines.dsh: ^0.4.0-rc.2`), Node.js `^24.22.3 || >=26.13.1`, Cordis
+  `~4.3.0`, Schemastery `~3.21.0`, all DSH peer/development pins at `0.4.0-rc.2`,
+  and React 19. It is not dual-supported on the 0.2.2 line. The package version
+  stays `0.1.0-rc.3` and no tag has been cut; the next version bump remains an
+  owner decision. The compatibility verification is recorded in
+  [`VERIFY.md`](../VERIFY.md) §12.
 - `src/client/version.ts` `PLUGIN_VERSION` is stamped into deterministic export
   headers and **must equal** the package version.
 - `CHANGELOG.md` must carry a section for the version.

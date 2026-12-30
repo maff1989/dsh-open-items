@@ -35,7 +35,7 @@ const HOST_EXTERNALS = ['@deepseek-ai/*']
 
 /**
  * Modules the shell's module table provides to every plugin bundle.
- * Mirrors `PLATFORM_MODULES` in `packages/client/web/src/platform.ts` (rc.1).
+ * Mirrors the browser module table in DSH 0.4.0-rc.2.
  * These are the only specifiers a client bundle may require.
  */
 const PLATFORM_MODULES = [

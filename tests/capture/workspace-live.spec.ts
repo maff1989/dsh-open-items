@@ -117,6 +117,21 @@ describe('createHostWorkspaceResolver', () => {
     expect(resolve?.('s-c')).toBeUndefined()
   })
 
+  it('reads current workspace records by id and default environment', () => {
+    const resolve = createHostWorkspaceResolver(fakeContext({
+      workspaceRegistry: {
+        list: () => [{
+          id: 'ws-1',
+          title: 'Hookshot',
+          defaultEnvironmentId: 'env-1',
+          sessionIds: ['s-a'],
+        }],
+        environments: { mainDirectory: (id: string) => id === 'env-1' ? '/work/hookshot' : '/other' },
+      },
+    }))
+    expect(resolve?.('s-a')).toEqual({ workspaceId: 'ws-1', title: 'Hookshot', path: '/work/hookshot' })
+  })
+
   it('tolerates a registry that throws and reports no capability when absent', () => {
     const throwing = createHostWorkspaceResolver(fakeContext({
       workspaceRegistry: { list: () => { throw new Error('registry offline') } },
@@ -130,7 +145,13 @@ describe('registerOpenItemsCapture live workspace wiring', () => {
   it('stamps live drafts from the mounted workspace registry', async () => {
     const ctx = new Context()
     ctx.provide('workspaceRegistry', {
-      list: () => [{ workspaceId: 'ws-live', title: 'Live', path: '/work/live', sessionIds: ['session-root'] }],
+      list: () => [{
+        id: 'ws-live',
+        title: 'Live',
+        defaultEnvironmentId: 'env-live',
+        sessionIds: ['session-root'],
+      }],
+      environments: { mainDirectory: (id: string) => id === 'env-live' ? '/work/live' : '/other' },
     })
     const sink = new FakeSink()
     const capture = registerOpenItemsCapture(ctx, {

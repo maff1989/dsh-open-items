@@ -38,13 +38,17 @@ node scripts/ui-shots/extract-css.mjs       # regenerate host CSS only
 ```
 
 - Host CSS is extracted automatically when the cache is missing. `extract-css.mjs`
-  reads the installed DSH packages (`DSH_HOST_ROOT` overrides the default path):
-  the theme package's eight embedded stylesheets (design tokens, light + dark),
-  the host web-frontend `index-*.css` / `vendor-*.css`, and the fonts those
-  sheets reference.
+  reads the installed DSH packages (`DSH_INSTALL_DIR` selects the DSH install;
+  `DSH_HOST_ROOT` overrides its `node_modules/@deepseek-ai` path): the theme
+  package's eight `src/styles/*.css` sources (design tokens, light + dark), the
+  host web-frontend `index-*.css` and any other CSS assets (concatenated into
+  `host-vendor.css`, empty when there is no separate vendor sheet), and the fonts
+  those sheets reference.
 - esbuild bundles `scripts/ui-shots/entry.tsx` into `preview.js` + `preview.css`.
   The primitive components' `.module.css` files are part of that bundle, so the
-  class names and values match the components exactly.
+  class names and values match the components exactly. Because the primitives
+  package root is an empty Host entry in `0.4.0-rc.2`, the harness aliases that
+  specifier to the installed package's client source entry.
 - The page scenario additionally injects the real `PAGE_V2_STYLES` (the page's
   own frame and container queries), because the composition root owns that
   stylesheet's injection just like the component sheets.

@@ -6,9 +6,9 @@
  * this script asserts the *declared* payload and metadata against the built
  * tree: every `files` entry exists (directories expanded), the bundle payload
  * contains the host + client artifacts and their maps, the `dsh` manifest
- * fields point at real files, the peer dependencies are pinned to the installed
- * rc.1 runtime, and the release docs/version constants agree with the package
- * version.
+ * fields point at real files, the peer and development dependencies are pinned
+ * to the installed 0.4.0-rc.2 runtime, and the release docs/version constants
+ * agree with the package version.
  *
  * Usage: node scripts/package-check.mjs   (exit 1 on any failure)
  */
@@ -101,21 +101,34 @@ check(await exists('cordis.patch.yml'), 'cordis.patch.yml is missing')
 check(manifest.dsh?.client?.platform === 'web', 'dsh.client.platform must be "web"')
 
 /* ----- engines and peers -------------------------------------------------- */
-check(manifest.engines?.dsh === '>=0.2.2-rc.1 <0.3.0', `engines.dsh is ${JSON.stringify(manifest.engines?.dsh)}`)
-check(/^>=\d+\.\d+\.\d+/u.test(String(manifest.engines?.node ?? '')), 'engines.node is missing or not a range')
+check(manifest.engines?.dsh === '^0.4.0-rc.2', `engines.dsh is ${JSON.stringify(manifest.engines?.dsh)}`)
+check(manifest.engines?.node === '^24.22.3 || >=26.13.1', `engines.node is ${JSON.stringify(manifest.engines?.node)}`)
 const peers = manifest.peerDependencies ?? {}
 const dshPeers = Object.entries(peers).filter(([name]) => name.startsWith('@deepseek-ai/'))
 check(dshPeers.length >= 10, `expected the full runtime peer set, found ${dshPeers.length}`)
 for (const [name, range] of dshPeers) {
   if (name === '@deepseek-ai/cordis') {
-    check(range === '~4.1.0', `peer ${name} is ${range}, expected ~4.1.0`)
+    check(range === '~4.3.0', `peer ${name} is ${range}, expected ~4.3.0`)
     continue
   }
   if (name === '@deepseek-ai/schemastery') {
-    check(range === '~3.19.0', `peer ${name} is ${range}, expected ~3.19.0`)
+    check(range === '~3.21.0', `peer ${name} is ${range}, expected ~3.21.0`)
     continue
   }
-  check(range === '0.2.2-rc.1', `peer ${name} is ${range}; the release targets the installed 0.2.2-rc.1 runtime exactly`)
+  check(range === '0.4.0-rc.2', `peer ${name} is ${range}; the release targets the installed 0.4.0-rc.2 runtime exactly`)
+}
+const devDependencies = manifest.devDependencies ?? {}
+for (const [name, range] of Object.entries(devDependencies)) {
+  if (!name.startsWith('@deepseek-ai/')) continue
+  if (name === '@deepseek-ai/cordis') {
+    check(range === '~4.3.0', `devDependency ${name} is ${range}, expected ~4.3.0`)
+    continue
+  }
+  if (name === '@deepseek-ai/schemastery') {
+    check(range === '~3.21.0', `devDependency ${name} is ${range}, expected ~3.21.0`)
+    continue
+  }
+  check(range === '0.4.0-rc.2', `devDependency ${name} is ${range}, expected 0.4.0-rc.2`)
 }
 
 /* ----- files payload ------------------------------------------------------ */

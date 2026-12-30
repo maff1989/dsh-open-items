@@ -27,6 +27,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { CaptureContext, CaptureEvent, CaptureSessionInfo } from './capture-contract'
 import type { DetectionCursorStore } from './backfill'
 import type { OpenItemsStore } from './store'
+import { workspaceRefOf } from './workspace'
 import type { WorkspaceRef } from '../shared/schema'
 
 /** Structural summary of one Session row; the installed service satisfies it. */
@@ -72,16 +73,21 @@ interface SessionQueryLike {
 
 /** Structural slice of one workspace record. */
 interface WorkspaceLike {
-  readonly workspaceId?: unknown
-  readonly title?: unknown
-  readonly path?: unknown
-  readonly sessionIds?: readonly unknown[]
+  readonly id?: string
+  readonly workspaceId?: string
+  readonly title?: string
+  readonly path?: string
+  readonly defaultEnvironmentId?: string
+  readonly sessionIds?: readonly string[]
 }
 
 /** Structural slice of `ctx.workspaceRegistry`. */
 interface WorkspaceRegistryLike {
   list(): readonly WorkspaceLike[]
   readonly archivedSessionIds?: readonly string[]
+  readonly environments?: {
+    mainDirectory(environmentId: string): string
+  }
 }
 
 /** The seams the capture registration consumes. */
@@ -140,13 +146,7 @@ export function createHostWorkspaceResolver(
     for (const workspace of list()) {
       if (!Array.isArray(workspace.sessionIds)) continue
       if (!workspace.sessionIds.includes(sessionId)) continue
-      const title = typeof workspace.title === 'string' && workspace.title !== '' ? workspace.title : undefined
-      const path = typeof workspace.path === 'string' && workspace.path !== '' ? workspace.path : undefined
-      return {
-        ...(typeof workspace.workspaceId === 'string' ? { workspaceId: workspace.workspaceId } : {}),
-        ...(title === undefined ? {} : { title }),
-        ...(path === undefined ? {} : { path }),
-      }
+      return workspaceRefOf(workspace, registry)
     }
     return undefined
   }
@@ -188,13 +188,7 @@ export function createHostCaptureSeams(ctx: Context, store: OpenItemsStore): Hos
     for (const workspace of workspaces()) {
       if (!Array.isArray(workspace.sessionIds)) continue
       if (!workspace.sessionIds.includes(sessionId)) continue
-      const title = typeof workspace.title === 'string' && workspace.title !== '' ? workspace.title : undefined
-      const path = typeof workspace.path === 'string' && workspace.path !== '' ? workspace.path : undefined
-      return {
-        ...(typeof workspace.workspaceId === 'string' ? { workspaceId: workspace.workspaceId } : {}),
-        ...(title === undefined ? {} : { title }),
-        ...(path === undefined ? {} : { path }),
-      }
+      return workspaceRefOf(workspace, registry)
     }
     return undefined
   }

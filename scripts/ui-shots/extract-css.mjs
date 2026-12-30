@@ -8,17 +8,18 @@
  * the output is hand-written:
  *
  *   1. `.plans/ux-remediation/shots/.cache/theme.css`
- *        the eight CSS strings the theme package embeds in `lib/client.js`
- *        (base / corner-shape / design-platform / focus / onboarding /
- *        scrollbar / gradient-shadow-text / shiki), concatenated in the order
- *        the package installs them. Contains every `--dsw-*` design token for
- *        both themes: light on `:root`/`body`, dark under
+ *        the eight stylesheet sources the theme package ships under
+ *        `src/styles/` (base / corner-shape / design-platform / focus /
+ *        onboarding / scrollbar / gradient-shadow-text / shiki), concatenated
+ *        in the order the package installs them. Contains every `--dsw-*`
+ *        design token for both themes: light on `:root`/`body`, dark under
  *        `body[data-ds-dark-theme]`.
  *   2. `.plans/ux-remediation/shots/.cache/host-index.css`
  *        verbatim copy of `dsh-web-frontend/dist/assets/index-*.css` (host
  *        global/base CSS and the host build of the primitive components).
  *   3. `.plans/ux-remediation/shots/.cache/host-vendor.css`
- *        verbatim copy of `dsh-web-frontend/dist/assets/vendor-*.css`.
+ *        every other stylesheet `dsh-web-frontend/dist/assets` ships, in name
+ *        order; empty when the host build has no separate vendor sheet.
  *   4. `.plans/ux-remediation/shots/.cache/fonts/`
  *        the font files both host sheets reference (`url(./fonts/...)`); copied
  *        so `file://` screenshots load the real fonts instead of logging 404s.
@@ -49,22 +50,25 @@ const CACHE = join(ROOT, '.plans', 'ux-remediation', 'shots', '.cache')
 /**
  * The installed DSH package root. Overridable for a different install layout
  * (e.g. a CI image): `DSH_HOST_ROOT=… node scripts/ui-shots/extract-css.mjs`.
+ * Without it, the running installation's `DSH_INSTALL_DIR` is used.
  */
+const INSTALL_DIR = process.env.DSH_INSTALL_DIR
+  ?? '/home/matthew/.nvm/versions/node/v24.22.3/lib/node_modules/@deepseek-ai/dsh'
 const HOST_ROOT = process.env.DSH_HOST_ROOT
-  ?? '/home/matthew/.nvm/versions/node/v24.22.2/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai'
-const THEME_CLIENT = join(HOST_ROOT, 'dsh-client-ui-theme', 'lib', 'client.js')
+  ?? join(INSTALL_DIR, 'node_modules', '@deepseek-ai')
+const THEME_STYLES = join(HOST_ROOT, 'dsh-client-ui-theme', 'src', 'styles')
 const FRONTEND_ASSETS = join(HOST_ROOT, 'dsh-web-frontend', 'dist', 'assets')
 
-/** CSS the theme package embeds, in its own install order. */
+/** CSS the theme package installs, in its own order. */
 const THEME_SHEETS = [
-  ['base.css', 'base_css_default'],
-  ['corner-shape.css', 'corner_shape_css_default'],
-  ['design-platform.css', 'design_platform_css_default'],
-  ['focus.css', 'focus_css_default'],
-  ['onboarding.css', 'onboarding_css_default'],
-  ['scrollbar.css', 'scrollbar_css_default'],
-  ['gradient-shadow-text.css', 'gradient_shadow_text_css_default'],
-  ['shiki.css', 'shiki_css_default'],
+  'base.css',
+  'corner-shape.css',
+  'design-platform.css',
+  'focus.css',
+  'onboarding.css',
+  'scrollbar.css',
+  'gradient-shadow-text.css',
+  'shiki.css',
 ]
 
 const sha = buffer => createHash('sha256').update(buffer).digest('hex').slice(0, 16)
@@ -87,19 +91,6 @@ async function required(path, what) {
   }
 }
 
-/**
- * Extract one embedded CSS string from the theme's bundled JS.
- * @param {string} source - `lib/client.js` text.
- * @param {string} variable - the bundled `var <name> = "<json string>"` name.
- * @returns {string} the decoded stylesheet.
- */
-function embeddedCss(source, variable) {
-  const pattern = new RegExp(String.raw`var ${variable} = ("(?:[^"\\]|\\.)*");`)
-  const match = source.match(pattern)
-  if (match === null) throw new Error(`theme CSS string not found: ${variable}`)
-  return JSON.parse(match[1])
-}
-
 await mkdir(CACHE, { recursive: true })
 
 const manifest = {
@@ -120,14 +111,13 @@ async function writeOutput(name, buffer, extra = {}) {
 // ---------------------------------------------------------------------------
 // 1) Theme + token CSS (light on :root/body, dark under body[data-ds-dark-theme])
 // ---------------------------------------------------------------------------
-const themeSource = (await required(THEME_CLIENT, 'theme package client.js')).toString('utf8')
-manifest.inputs['dsh-client-ui-theme/lib/client.js'] = { bytes: Buffer.byteLength(themeSource) }
-
 const themeParts = []
-for (const [file, variable] of THEME_SHEETS) {
-  const css = embeddedCss(themeSource, variable)
-  if (css.trim() === '') throw new Error(`theme CSS string is empty: ${variable} (${file})`)
-  themeParts.push(`/* ---- ${file} (verbatim from dsh-client-ui-theme/lib/client.js) ---- */\n${css}`)
+for (const file of THEME_SHEETS) {
+  const source = join(THEME_STYLES, file)
+  const css = (await required(source, `theme stylesheet ${file}`)).toString('utf8')
+  if (css.trim() === '') throw new Error(`theme CSS file is empty: ${source}`)
+  manifest.inputs[`dsh-client-ui-theme/src/styles/${file}`] = { bytes: Buffer.byteLength(css) }
+  themeParts.push(`/* ---- ${file} (verbatim from dsh-client-ui-theme/src/styles) ---- */\n${css}`)
 }
 const themeCss = themeParts.join('\n\n')
 // Fail loudly when the file is a stylesheet without tokens: every component
@@ -137,7 +127,7 @@ for (const marker of ['--dsw-alias-bg-base', 'body[data-ds-dark-theme]', '--dsw-
     throw new Error(`extracted theme.css is missing "${marker}"; refusing to write an unusable token sheet`)
   }
 }
-await writeOutput('theme.css', Buffer.from(themeCss), { sheets: THEME_SHEETS.map(([file]) => file) })
+await writeOutput('theme.css', Buffer.from(themeCss), { sheets: [...THEME_SHEETS] })
 
 // The theme plugin also sets the DPR-aware hairline width from JS, not CSS;
 // the preview shell replicates the same formula at runtime. Recorded here so
@@ -155,20 +145,32 @@ const pick = pattern => {
   if (match.length === 0) throw new Error(`no host stylesheet matching ${pattern} under ${FRONTEND_ASSETS}`)
   return match[0]
 }
-const hostFiles = [
-  ['host-index.css', pick(/^index-.*\.css$/u)],
-  ['host-vendor.css', pick(/^vendor-.*\.css$/u)],
-]
-for (const [output, source] of hostFiles) {
+const indexSource = pick(/^index-.*\.css$/u)
+const indexAbsolute = join(FRONTEND_ASSETS, indexSource)
+const indexBuffer = await required(indexAbsolute, `host stylesheet ${indexSource}`)
+if (indexBuffer.byteLength < 1024) throw new Error(`host stylesheet is implausibly small: ${indexAbsolute}`)
+manifest.inputs[`dsh-web-frontend/dist/assets/${indexSource}`] = {
+  bytes: indexBuffer.byteLength,
+  sha256_16: sha(indexBuffer),
+}
+await writeOutput('host-index.css', indexBuffer, { copiedFrom: indexAbsolute })
+
+const vendorSources = assets
+  .filter(name => name.endsWith('.css') && name !== indexSource)
+  .sort()
+const vendorParts = []
+for (const source of vendorSources) {
   const absolute = join(FRONTEND_ASSETS, source)
   const buffer = await required(absolute, `host stylesheet ${source}`)
-  if (buffer.byteLength < 1024) throw new Error(`host stylesheet is implausibly small: ${absolute}`)
   manifest.inputs[`dsh-web-frontend/dist/assets/${source}`] = {
     bytes: buffer.byteLength,
     sha256_16: sha(buffer),
   }
-  await writeOutput(output, buffer, { copiedFrom: absolute })
+  vendorParts.push(`/* ---- ${source} (verbatim from dsh-web-frontend/dist/assets) ---- */\n${buffer.toString('utf8')}`)
 }
+await writeOutput('host-vendor.css', Buffer.from(vendorParts.join('\n\n')), {
+  copiedFrom: vendorSources.map(source => join(FRONTEND_ASSETS, source)),
+})
 
 // ---------------------------------------------------------------------------
 // 3) Fonts referenced by the host sheets (`url(./fonts/...)`)

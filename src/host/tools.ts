@@ -280,6 +280,7 @@ function buildDefinition(deps: OpenItemsToolDeps): ToolDefinition {
       presentationMeta: (args, value) =>
         presentationMetaOpenItems(args, value as unknown as OpenItemsToolValue, deps.service),
     },
+    host: 'independent',
     isConcurrencySafe: () => true,
     execute: async (args, exec): Promise<OpenItemsToolValue> =>
       executeOpenItems(args, exec, deps),
@@ -337,10 +338,10 @@ export const MAX_ROLLUP_DEPTH = 8
 /**
  * Structural view of one live Agent.
  *
- * `@deepseek-ai/dsh-agent` exposes `id` and `session`; the live rc.1 object does
- * NOT carry `parentAgent` (it is a creation option only, `AgentOptions`/
+ * `@deepseek-ai/dsh-agent` exposes `id` and `session`; the live object does not
+ * carry `parentAgent` (it is a creation option only, `AgentOptions`/
  * `ResumeAgentOptions`), so `parentAgent` is read defensively for forward
- * compatibility and the registry walk is the authoritative mechanism.
+ * compatibility and durable subagent lineage is the fallback.
  */
 export interface AgentLike {
   readonly id: string
@@ -355,14 +356,14 @@ export interface AgentLike {
 /**
  * The slice of `ctx.agents` (`AgentRegistry`) that roll-up needs.
  *
- * All three members are public rc.1 API: `list()` returns live Agents in
- * registration order, `isOwnedBy(child, owner)` tests exact runtime ownership,
- * and `get(id)` resolves one live Agent.
+ * `list()` returns live Agents in registration order and `get(id)` resolves one
+ * live Agent. Runtime ownership, when a deployment exposes it, is optional.
  */
 export interface AgentRegistryLike {
   list(): readonly AgentLike[]
   get?(id: string): AgentLike | undefined
-  isOwnedBy(id: string, owner: AgentLike): boolean
+  /** Optional runtime ownership test; current DSH does not expose it. */
+  isOwnedBy?(id: string, owner: AgentLike): boolean
 }
 
 /** Where one raise belongs, after walking the parent chain. */
@@ -480,17 +481,24 @@ function readSessionTitle(
  * @returns the parent Agent, or undefined for a root.
  */
 function parentOf(agent: AgentLike, registry?: AgentRegistryLike): AgentLike | undefined {
+  const origin = agent.session?.header?.origin
+  // Side conversations and rewind children also carry `parentSession`, but
+  // they are user conversations of their own rather than subagent work.
+  const subagentLineage = origin === undefined || origin === 'subagent'
   const direct = agent.parentAgent
-  if (direct !== undefined && typeof direct.id === 'string' && direct.id !== agent.id) return direct
+  if (subagentLineage && direct !== undefined && typeof direct.id === 'string' && direct.id !== agent.id) return direct
   if (registry === undefined) return undefined
-  for (const candidate of registry.list()) {
-    if (candidate.id === agent.id) continue
-    try {
-      if (registry.isOwnedBy(agent.id, candidate)) return candidate
-    } catch {
-      // Registry churn between list() and the test: treat as not owned.
+  if (subagentLineage && typeof registry.isOwnedBy === 'function') {
+    for (const candidate of registry.list()) {
+      if (candidate.id === agent.id) continue
+      try {
+        if (registry.isOwnedBy(agent.id, candidate)) return candidate
+      } catch {
+        // Registry churn between list() and the test: treat as not owned.
+      }
     }
   }
+  if (origin !== 'subagent') return undefined
   const parentSession = agent.session?.header?.parentSession
   if (typeof parentSession === 'string' && parentSession !== '' && parentSession !== agent.id) {
     return registry.get?.(parentSession) ?? { id: parentSession, session: { id: parentSession } }
