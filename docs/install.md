@@ -7,6 +7,11 @@ live storage-domain check are in [`../VERIFY.md`](../VERIFY.md) (§11 for the
 remediation release). Previous baselines: rc2 (`0.1.0-rc.2`, tag `v0.1.0-rc.2`,
 2026-11-14 owner re-tag) and rc1 (`v0.1.0-rc.1`).
 
+> **Follow-up behavior:** The pointer seats, session-header entry and current-chat panel
+> described below are part of the unreleased follow-up recorded in `CHANGELOG.md` under
+> `[Unreleased]`; the install steps and package format are unchanged from rc.3. The rc.3
+> release record in `VERIFY.md` describes the surfaces as they were at that release.
+
 Shipped in rc2: durable store, capture folds + bounded backfill (live drive now
 root-only, workspace-stamped with a cursor-coverage watermark), the exact Fetch
 route, the reply engine, the model-facing `open_items` tool, acknowledgement
@@ -137,9 +142,10 @@ What you should see:
 | --- | --- |
 | Boot (host core) | Boot log line above; `open_items` tool callable in any chat; `$DSH_HOME/storages/open_items/` created; sessions still resume normally. |
 | Sidebar + inbox page | An **Open items** row opens the page: the flat urgency-first **Needs you** queue, **Review** for suggestions, **History** for the journal (Waiting on the agent band, paging, "earlier records pruned"), with Snoozed as a filter, one filter band and grouping by session/workspace. The nav row carries a **dot** for new items; the counts are on the page's section strip (OD-16 keeps the nav row dot-only). |
-| In-session card | The **raise card** renders at the Turn tail, beneath the closing prose and outside the Tool group, one decision at a time with a pager and a receipt; the `open_items` tool row is the durable replay/pointer, and the live fallback only where the host publishes no turn-tail seat. |
-| Per-session panel | The right-side panel is a digest: this chat's open count and the cross-session total, Needs-you and Waiting-on-the-agent bands, a Review hand-off row, a collapsed History-here disclosure and the page doorway. Plugin-owned rows answer in place; live harness asks hand off to the chat. |
-| Reply engine | Answering from the inbox records a client settle or sends a session message (confirmed follow-up for an idle chat); delivery/evidence appears on the item and in History. rc2 requires an explicit wake confirmation, shows applied/sent/recorded/failed with Retry, and uses the shipped `RiskConfirmation` for approvals. |
+| In-session pointer seats | The **raise banner** at the Turn tail is one line: the Turn's raised count plus **Review**. The `open_items` tool row is the same counted pointer for a raise and a quiet summary for any other result. Neither shows item rows, a pager, options or answer controls. Both open the current chat's panel at the item (session-scoped page fallback). |
+| Session header | An icon-only **Open items** action is always present in the session header; it opens the current chat's panel. No count, no guide entry, no auto-open. |
+| Current-chat panel | The right-panel **Open items** tab lists this chat's Needs-you cards (title, detail, quote, answer controls) and one compact **Waiting on the agent** line. Cards carry Answer/send, Dismiss, Snooze (shown as **Not now**), Open in Open items and Open in new chat; harness-owned asks are hand-off cards. It has no Review, History or cross-session counts. |
+| Reply engine | Answering from the inbox or current-chat panel records a client settle or sends a session message. An idle or cold send asks for explicit wake confirmation; the Host refuses an unconfirmed explicit send with `confirmation-required` before any write, and the surface repeats that wake step with the same delivery id. The approval confirmation dialog is the explicit wake consent. Outcomes show applied/sent/recorded/failed with Retry, and a recorded outcome is terminal with no post-record send. |
 | Live-ask settle | Where the shipped interaction card is reachable the inbox settles that exact request and records a `client-settle`; approvals are settle-once and never retroactive. Continued questions use `host-settle` only when `hello.capabilities.canHostSettle` is true; otherwise the reply degrades to a session message with an honest note. rc2 captures the pending ask **observe-only** — no host hold. |
 
 Capability notes: track 1 depends on the shipped client's pending-interaction
@@ -151,8 +157,9 @@ honestly instead of showing controls that cannot work.
 An **authored approval** — an `approval` item raised by the `open_items` tool
 with no shipped request behind it — is not a track-1 item: it is decided as a
 track-3 session message (`Approved (one-off).` / `Denied.` plus the user's note,
-after the shipped `RiskConfirmation` and the warned wake step) and is never
-merely recorded. Captured/mirrored approvals keep the live-card-only contract.
+after the approval confirmation dialog that states the send may resume the
+session) and is never merely recorded. Captured/mirrored approvals keep the
+live-card-only contract.
 Session labels resolve the item snapshot, then the live Session catalogue title,
 then the honest `(untitled session)` fallback — a missing title never means the
 Session was deleted.
@@ -274,18 +281,27 @@ milestone.
    sensible empty state naming how many sessions were scanned, and the nav row
    without a numeric overlay badge. With items present: select a row, check the
    detail pane, and open **Resolved** to see the register/export.
-5. **Card.** In a chat, ask: "raise an open item: I need to decide whether to
-   deploy today." The agent calls `open_items` with `action: "raise"`; the tool
-   row renders the card and the item appears in the inbox/panel. The model-facing
-   result stays terse (one sentence + bounded rows).
-6. **Panel.** Open the right-panel **Open items** tab for that chat: it lists
-   that session's items only, answers tool-raised rows in place, and hands off
-   live shipped asks to the chat/inbox.
-7. **One answer cycle.** Answer the item from the inbox (or panel/card). Check
-   that the row reports an honest outcome (applied/sent/recorded, never a bare
-   "answered" for a message), the register shows the delivery, and a failure
-   gives a reason and Retry. In rc2 a cold session requires the explicit
-   **Send & resume now** confirmation.
+5. **Pointer seats.** In a chat, ask: "raise an open item: I need to decide
+   whether to deploy today." The agent calls `open_items` with `action: "raise"`;
+   the Turn-tail banner appears beneath the closing prose with the raised count
+   and **Review**, and the tool row shows the same pointer. Neither shows item
+   rows, a pager, options or answer controls. **Review**, or the session-header
+   **Open items** action, opens the current chat's panel. The item appears in
+   the inbox/panel. The model-facing result stays terse (one sentence + bounded
+   rows).
+6. **Panel.** The right-panel **Open items** tab lists that chat's Needs-you
+   cards and one **Waiting on the agent** line, answers tool-raised cards, and
+   hands harness-owned asks off to their own card or the page. It shows no
+   Review, History or cross-session counts; the page owns those. Cards can also
+   dismiss, snooze, open the item in Open items and open an unsent draft in a
+   new chat in the item's workspace.
+7. **One answer cycle.** Answer the item from the inbox or the panel. An idle or
+   cold session requires the explicit **Send & resume now** confirmation; a
+   Host `confirmation-required` refusal asks again with the same delivery id.
+   Check that the surface reports an honest outcome (applied/sent/recorded,
+   never a bare "answered" for a message), History shows the delivery, and a
+   failure gives a reason and Retry. A recorded outcome says saved, not sent,
+   and offers no post-record send.
 8. **Capture diagnostics.** Run the `hello.capture` probe from §2 and confirm
    `mounted/projection/live/backfill: true` with cursors and a `lastBackfill`
    block.

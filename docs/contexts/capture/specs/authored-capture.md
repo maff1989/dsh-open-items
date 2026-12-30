@@ -41,9 +41,10 @@ uses them with extra conditions.
 - **Actor** — who produced a resolution: `user` (a human action in a surface), `model` (the agent
   recording the user's answer), `detector` (a closure rule).
 - **Model-facing result** — the bounded value the tool returns to the agent, which stays in the
-  transcript permanently. It is not the item: the card and the register are.
+  transcript permanently. It is not the item: the pointer seats read its card metadata and the
+  register holds the record.
 - **Options / quote / detail** — the raise inputs: candidate answers in order, the verbatim sentence
-  the agent is acting on, and optional context kept behind the card.
+  the agent is acting on, and optional context kept on the item for the pointer and panel surfaces.
 - **Blocking** — whether the work waits on the item; `true` means "I cannot proceed without this".
 - **Kind** — the product-facing classification (decision, approval, question, plan-review, blocker,
   risk, follow-up, and the item kind `task`). The tool's kind semantics are part of its contract.
@@ -89,7 +90,8 @@ uses them with extra conditions.
 10. **The model-facing result is terse and bounded.** One summary sentence, at most five rows of
     `{id, kind, state, title}`, a detail preview of at most 280 characters with its full length, and
     `total`/`truncated`. It never serialises full bodies; the transcript is permanent, so the
-    result is a pointer, not a payload. The card payload rides outside the model text.
+    result is a pointer, not a payload. The bounded card metadata rides in the tool-result
+    metadata, outside the model text.
 11. **List is a bounded read.** Default status is open; filters allow awaiting, resolved, archived,
     all, and a kind; the requested page size is clamped to a small maximum. `list` never writes.
 12. **Refusals are values.** Lifecycle failures (not found, already answered, limit reached,
@@ -146,14 +148,16 @@ One declared ingress, designed around those three failures:
 - **A re-raise after an answer is a new item.** The register does not assume that answering one
   ask answers the next; the agent must declare the new one, and the dedupe key lets it.
 - **Roll-up keeps the child's contribution.** A subagent's raise is stored against the root
-  conversation with `raisedBy` provenance. The user sees it in the root chat's panel and the inbox,
-  labelled with the teammate that raised it; a later re-raise by the lead merges with it because
-  the dedupe key is the root session's. Rolled-up items have no in-session card until the lead
-  re-raises, because the tool row that produced them lives in the child's transcript.
+  conversation with `raisedBy` provenance. The user sees it in the root chat's current-chat panel
+  and the inbox, labelled with the teammate that raised it; a later re-raise by the lead merges
+  with it because the dedupe key is the root session's. Rolled-up items have no Turn-tail banner or
+  tool-row pointer in the root until the lead re-raises, because the tool result that produced
+  them lives in the child's transcript.
 - **Resolving and dismissing are root-owned and honestly attributed.** Only the root conversation can resolve or
   dismiss, a model-recorded answer is `actor: model`, and refusals come back as named values.
-- **The result is a pointer.** Summary, five rows, bounded preview, totals. The card is hydrated by
-  item id and version; the model never receives, and never has to replay, the full item.
+- **The result is a pointer.** Summary, five rows, bounded preview, totals. The pointer reads the
+  bounded card metadata recorded with the result; the panel and the page render the record itself;
+  the model never receives, and never has to replay, the full item.
 - **The wording carries the discipline.** Negative clause first, then the test, then the bounds;
   one item per decision; at most five in a turn; never summarise what was already done; resolve
   when the user answers in the conversation. The wording is owned by
@@ -317,7 +321,8 @@ Then  its raise guidance states the call-only-when restriction before its purpos
 - **Only the root can record the answer.** A child's model has no human in context; allowing it to record an
   answer is the one failure that would corrupt the register's meaning of "user".
 - **The result is a pointer, not a payload.** The tool result is durable transcript content; a
-  bounded summary and rows keep the cost fixed while the card and the register carry the detail.
+  bounded summary and rows keep the cost fixed while the panel, the page and the register carry
+  the detail.
 - **Refusals are values.** The model can act on a named refusal; an exception becomes an opaque
   error in the transcript and a lifecycle failure the user never sees as a decision.
 - **The wording is load-bearing.** Over-raising is the tool's characteristic failure, so the

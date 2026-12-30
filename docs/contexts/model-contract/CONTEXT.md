@@ -103,7 +103,8 @@ when the model-facing posture or the privacy policy changes. See
    evidence, and a fabricated resolution is the one corruption the register cannot detect later.
 5. **The transcript is permanent, so every model-facing result is bounded.** One line of summary,
    at most five rows, a bounded preview with the full length beside it, and an explicit total and
-   truncation flag. The full item lives behind the card, never in the message. *Why:* tool results
+   truncation flag. The full item lives in the register and the current-chat panel, never in the
+   message. *Why:* tool results
    are replayed for the life of the session and re-sent on every later request; a generous result
    shape makes the transcript and every future turn expensive.
 6. **Nothing is written to the session log.** Not by the tool, not by the nudge, not by extraction,

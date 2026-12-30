@@ -37,8 +37,8 @@ that would make an answer to them false.
    ┌────┴─────────────┐    ┌──────────────────────────────────┐   ┌─────────────┴────┐
    │ Browser half     │    │ Host half                        │   │ DSH services     │
    │                  │    │                                  │   │                  │
-   │ page · card      │◄───┤ one route · read model           │──►│ sessions, asks,  │
-   │ panel · register │    │ capture · register · delivery    │   │ workspaces, log  │
+   │ page · pointer   │◄───┤ one route · read model           │──►│ sessions, asks,  │
+   │ panel · History  │    │ capture · register · delivery    │   │ workspaces, log  │
    │ settings · export│    │ store · tool · consent           │◄──│ projection, LLM  │
    └──────────────────┘    └──────────────────────────────────┘   └──────────────────┘
                 reads one snapshot, sends one intent                  read + act, never write
@@ -164,7 +164,8 @@ The architecture is defined as much by what it refuses to touch as by what it bu
 - settle a live ask through the harness's own card (browser) or the ask channel (host);
 - wake and send into a session (or steer a running turn), with archive and availability checks;
 - declare a tool and contribute a prompt section (the agent-facing contract);
-- render slots in the page, the panel and the settings container (surfaces).
+- render slots in the page, the transcript pointer seats, the session header, the current-chat
+  panel and the settings container (surfaces).
 
 **Own seams (the plugin's own contracts):**
 
@@ -282,7 +283,7 @@ Each of these is a decision, not an omission:
 | The liveness gate that would justify team-task items | the item kind and closure rules exist; capture's dispatch is the single switch |
 | Bounded host hold for unattended asks | delivery already models observe-only asks and refuses/wait as values; a hold adds a bounded wait behind the same track |
 | Cross-session grouping of "the same decision" | identity is per-session by design; grouping would be a read-model feature, not a change to the record |
-| Workspace entry points (context menu, session pip, header chip) | the page lens and the read model already expose the data; the missing piece is a surface slot |
+| Workspace entry points (context menu, workspace-row badge) and a session-row pip | the page lens and the read model already expose the data; the missing piece is a surface slot |
 | Cross-process or cross-device ownership | excluded by the single-writer rule; changing it changes durability's assumptions, not surfaces' |
 
 ## 12. Reading on

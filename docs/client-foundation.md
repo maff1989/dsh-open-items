@@ -14,19 +14,20 @@ and the remaining deferred items. The dated phase records below are history;
 |---|---|---|
 | Global **Open items** page | root `main` keyed slot, key `open-items` | the section strip (each section's actionable count on its tab), the flat urgency-first Needs-you queue, Review (suggestions with a labelled decision pane), History (two-half journal, Waiting-on-the-agent band, archive period, export dialog), Snoozed filter, new-since chip, one filter band, grouping, selection toolbar with section-aware bulk verbs (dismiss/snooze with Undo; reviewed batch confirm and acknowledgement-gated batch refusal), shortcut sheet and detail pane; page state survives navigation |
 | Left-nav row | `sidebar.panellist`, id `open-items`, order `30` | dot-only new indicator; the counts live on the page's section strip |
-| In-session raise card | `conversation.chat.turnTail` (session-scoped Turn tail) | one decision at a time with a pager and a receipt; the live seat for a Turn's plugin-owned items |
-| In-session tool-row card | `tool.call.toolview` keyed `open_items` | durable replay/pointer (receipt for a settled record, pointer for an open one); live fallback only where the host publishes no turn-tail seat |
-| Per-session right-panel digest | right-panel tab registration + keyed body | this-chat and cross-session totals, Needs-you and Waiting-on-the-agent bands, Review hand-off, collapsed History-here disclosure, session-scoped page doorway; no filter row |
+| In-session raise banner | `conversation.chat.turnTail` (session-scoped Turn tail) | one counted line plus Review per raising Turn; pointer only — no item rows, pager, options or answer controls |
+| In-session tool-row pointer | `tool.call.toolview` keyed `open_items` | the same counted pointer for a `raise` result, a quiet summary for any other result; never an answer control |
+| Session-header action | `conversation.session.header.actions` | always-present icon-only entry to the current chat's panel (session-scoped page fallback); no count, no guide entry, no auto-open |
+| Current-chat right panel | right-panel tab registration + keyed body | this chat's Needs-you cards (title, detail, quote, answer controls) and one Waiting-on-the-agent line; Answer/send, Dismiss, Snooze, Open in Open items, Open in new chat; harness asks as hand-off cards; no Review, History, global counts, register or hello reads |
 | Review row/detail (page section) | page section, not a separate tab | a row previews the quote and keeps **It's an item** (promote) / **Not an item** (suppress); the selected suggestion's pane states the context, source, the agent's options, kind/title corrections and what each answer does, and carries the pair itself in the pushed layout; sibling-group decisions with per-item results, automatic-closure notice, CAS pending/conflict/failure states, never in Needs you |
 | History + export (page section) | page section over the register store | two halves (You decided / Closed automatically), in-flight band first, one filter band, archive period, Reopen/Delete forever, preview-true deterministic export |
 | **Settings → Open items capture** | `settings.section`, id `open-items`, order `40`, locale `openItems` | three plain-language question rows — `modelNudge` (off), `proseCandidates` (on), `llmExtraction` (off, with deployment availability and the egress statement); CAS via the `settings` endpoint, Host truth, no Save button, no read until mount, refresh on `connection/reset` |
 | Locale namespace `openItems` | `ctx.locale.register` | `en` + `zh` baselines, key-for-key |
 | Plugin stylesheet | `<style data-plugin-css="dsh-open-items">` in a `ctx.effect` | tokens only, 300px-first container queries |
 
-Deferred (V1.1/M5): team-task actions + the liveness-gate redesign, a session
-pip/header chip, a workspace context-menu entry, panel evidence
-reveal/`loadThrough`, an exposed outcome filter and a cap-archived item lens,
-the rest of the keyboard map, and the runtime-context line. The local feature
+Deferred (V1.1/M5): team-task actions + the liveness-gate redesign, a session-row pip, a
+workspace context-menu entry, panel evidence reveal/`loadThrough`, an exposed outcome filter and
+a cap-archived item lens, the rest of the keyboard map, and the runtime-context line. The local
+feature
 flags that gated the rebuilt surfaces now default **on** and are retained for one
 release cycle as the rollback path (Phase 8 plan §7).
 
@@ -89,9 +90,10 @@ limitation, **not** a licence to custom-style controls: the
   selection and list scroll. App-scoped so opening a session and returning
   restores the reader's place; the `main` page unmounts on navigation. It also holds
   the session filter.
-- `src/client/data/settle.ts` — the answer write path: routes a reply to a track,
-  carries `deliveryId`/`expectedVersion`, requests `confirmedWake` when needed,
-  and surfaces the honest outcome (`applied`/`sent`/`recorded`/failed reason).
+- `src/client/data/settle.ts` — the shared answer plan and write path used by the page and the
+  current-chat panel: routes a reply to a track, carries `deliveryId`/`expectedVersion`, requests
+  `confirmedWake` when needed, recognizes the Host's `confirmation-required` refusal, and surfaces
+  the honest outcome (`applied`/`sent`/`recorded`/failed reason).
 - `src/client/derive/inbox-view.ts` — pure section filtering, session and
   workspace grouping, facet counts (including empty workspaces and Ungrouped),
   and the tested counts invariant (one predicate for page/tab/facet counts).
@@ -108,7 +110,7 @@ migrated the surfaces onto them. The dated record:
 - `src/client/derive/queue.ts` — pure queue derivations: urgency-first order with reasons, grouping
   projection and its count invariant, showing-X-of-Y facts, and candidate sibling grouping.
 - `src/client/data/handoff.ts` — one handoff shape (section + session/item + register period) so
-  page, card, panel and History hand off through one contract.
+  page, pointer seats, panel and History hand off through one contract.
 - `src/client/data/copy-contract.ts` — semantic → locale-key bindings for the ratified UX contract;
   surfaces stop inventing their own wording as they migrate.
 - `src/client/data/flags.ts` — local-only feature flags; each names the phase that may flip it, the
@@ -145,11 +147,13 @@ consume it behind local flags.
   harness (`scripts/ui-shots.mjs`) that renders the real components with the host's real theme and
   primitive CSS in headless Chromium, and an extended static `a11y` audit.
 
-### Phase 5 in-session surfaces (2026-11-16)
+### Phase 5 in-session surfaces (2026-11-16; historical since 2026-12-29)
 
 The in-session answer moment moved out of the collapsed Tool group and the panel became a digest;
 the seat decision and its alternatives are recorded in
-[ADR 002](contexts/surfaces/adrs/002-turn-tail-raise-seat.md).
+[ADR 002](contexts/surfaces/adrs/002-turn-tail-raise-seat.md). The raise card and panel digest
+described in this subsection were replaced by the pointer seats and current-chat panel in the
+next section; this record is kept for the earlier design.
 
 - `src/client/ui/card/` — the **raise card** registers at the host's session-scoped
   `conversation.chat.turnTail` list seat (beneath a Completed Turn's closing prose). It reads that
@@ -171,6 +175,35 @@ the seat decision and its alternatives are recorded in
 - No transient raise toast was added: the raise card is the in-conversation signal, so no second
   claim and no focus change. The card capability fallback (no turn-tail seat → live tool row) is
   tested at both component and registration level.
+
+### In-session pointer and current-chat panel (2026-12-29)
+
+The live answer card and panel digest were replaced by pointer seats and a current-chat answer
+panel. The decision is [ADR 003](contexts/surfaces/adrs/003-pointer-banner-and-panel-cards.md); the
+current module map is:
+
+- `src/client/ui/card/` — `RaiseBanner` and `OpenItemsCard` register the Turn-tail banner and the
+  `open_items` tool row; both share `PointerLine` (count plus Review, or a quiet summary).
+  `raises.ts` associates a Turn's results through the chat Location index and its closing sequence;
+  `meta.ts` parses card metadata version 2 (with its recorded action) and the legacy version 1 with
+  session/call scoping. The pointer seats have no answer form, pager, hydration or write path.
+- `src/client/ui/header/` — `SessionHeaderAction` registers the icon-only session-header entry;
+  `opener.ts` is the one panel-or-page fallback shared with the pointer seats. The action has no
+  count and never opens on mount.
+- `src/client/ui/panel/` — `OpenItemsPanel` renders the current chat's Needs-you cards and one
+  Waiting-on-the-agent line; `PanelCard` owns one card's answer, Dismiss, Snooze, Open in Open items
+  and Open in new chat actions; `derive.ts` holds the pure card and hand-off rules; `new-chat.ts`
+  builds the unsent draft; `panel-store.ts` reads only the panel's own session; `register.ts`
+  declares the tab. There is no register read, hello probe, Review handoff or History disclosure.
+- `src/client/data/settle.ts` and `src/client/ui/answer/` — the shared answer plan, wake
+  confirmation, `confirmation-required` handling, attempt claims and app-wide notices used by the
+  page and the panel. The page no longer offers a post-record send.
+- Host and shared: card metadata version 2 is produced with the tool result; a pure record appends
+  no delivery attempt and is acknowledgement-ineligible unless the model recorded the answer from
+  the session; an unconfirmed explicit send that would wake an idle or cold session is refused
+  before any write.
+- The page still owns the cross-session triage queue, Review, History and export. The pointer
+  seats and the panel never list another session's records.
 
 ### Phase 6 review and deferral (2026-11-16)
 

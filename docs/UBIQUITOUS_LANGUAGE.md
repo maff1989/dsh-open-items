@@ -47,8 +47,8 @@ tool. It is the only writer of durable records and the only half allowed to act 
 sessions. A "host" without "half" means the DSH process.
 
 **Browser half**
-The Web-client half: the page, in-session card, panel, register tab, settings section and
-export. It reads through one route and writes only by sending intents.
+The Web-client half: the page, in-session pointer seats, current-chat panel, History, settings
+section and export. It reads through one route and writes only by sending intents.
 
 **Plugin / install / profile / deployment**
 The *plugin* is `dsh-open-items` as a package. An *install* is one copy of the plugin in
@@ -235,12 +235,13 @@ One of six lifecycle states. State answers "what is this item doing right now?",
 | `resolved` | Terminal outcome. The item is a register entry from then on. |
 
 **Resolution**
-The recorded outcome that ends an item's active life. A **settle** (client- or host-settle)
-records the payload when the answer is accepted, and the item moves to `awaiting` carrying it.
-A **session-message** reply records no resolution at send: the item is `awaiting`, and the
-answer it carried becomes the resolution when the work acknowledges it or when the
-acknowledgement window elapses with no evidence. In both cases the item's *state* becomes
-`resolved` only then. Exactly four kinds:
+The recorded outcome that ends an item's active life. A **settle** (client- or host-settle) and a
+**record** record the payload when the answer is accepted, and the item moves to `awaiting`
+carrying it. A **session-message** reply records no resolution at send: the item is `awaiting`, and
+the answer it carried becomes the resolution when the work acknowledges it or when the
+acknowledgement window elapses with no evidence. A browser record has no delivery attempt and is
+not acknowledgement-eligible, so its window is its honest negative; a model-recorded answer is
+eligible. In every case the item's *state* becomes `resolved` only then. Exactly four kinds:
 
 | Resolution kind | Meaning |
 |---|---|
@@ -273,10 +274,13 @@ acknowledgement state is `pending` (no evidence yet), `observed` (evidence exist
 `none` (the window elapsed with no evidence). Evidence kinds are specific: a tool result,
 a continued turn, a retried call, a resumed goal, a completed task, a next turn. An item
 becomes `awaiting` on reply; the register reports it as *in flight* until acknowledgement.
+An acknowledgement moves an item with a non-failed delivery attempt or an answer the model
+recorded from the session; a browser pure record with no attempt is not eligible.
 
 **Acknowledgement window**
 The policy bound (24 hours by default) after which a `pending` acknowledgement becomes
-`none`. "No acknowledgement observed" is the honest report; it is not a failure claim.
+`none`. "No acknowledgement observed" is the honest report; it is not a failure claim. It is
+the honest negative for a browser pure record, which has no attempt for evidence to move.
 
 **Archived (two meanings — always qualify)**
 - **Archived item state** — a live item moved out of the active register (cap or decay);
@@ -465,13 +469,16 @@ is the only path for authored items, inferred items (after promotion) and any it
 live request. "Sent to session" is the delivery claim.
 
 **Record**
-To save an answer for the work without waking it. "Recorded" is honest about the work not
-having seen the answer yet.
+To keep an answer on the item with no message and no delivery attempt. "Recorded" is honest
+about the work not having seen the answer yet. The answered resolution carries the delivery id,
+the item becomes `awaiting` with a pending acknowledgement, and the record is not eligible for
+next-turn acknowledgement; the window is its honest negative unless the model recorded the answer
+from the session. A recorded outcome is terminal: there is no post-record send.
 
 **Delivery attempt**
 One logged attempt to carry a reply: its track, payload, state, evidence and failure. It is
-append-only and bounded. The **delivery id** identifies the attempt across the route, the
-message source and the log, which is what makes sends idempotent.
+append-only and bounded. A pure record appends none. The **delivery id** identifies the attempt
+across the route, the message source and the log, which is what makes sends idempotent.
 
 **Delivery track**
 How a reply travels. Three tracks exist:
@@ -486,9 +493,9 @@ How a reply travels. Three tracks exist:
 The evidenced state of one attempt: `sending`, `settled`, `queued`, `delivered`,
 `acknowledged`, `failed`. A surface may claim only what the state proves — *"Answer
 applied"* for settled, *"Sent to session"* for queued/delivered, never a merge of the two.
-The claim may be narrower than the state: an outcome the durable record cannot distinguish
-(a recorded answer) is never read back as applied, and a replayed rendering states only what
-the record proves.
+A pure record has no delivery state: its claim is *Recorded*, derived from its answered
+resolution and the absence of attempts, and a replayed rendering states only what the record
+proves.
 
 **Delivery evidence**
 The log coordinates that prove a delivery landed: sequence, message id, call id, inbox id.
@@ -498,10 +505,10 @@ Distinct from *Capture evidence* and from *Acknowledgement evidence*.
 What a surface may say happened, and the evidence it requires. Four claims are distinct
 and may never stand in for each other: *applied* (the ask or approval was settled and the
 work continues), *sent to session* (the message was queued or delivered), *recorded* (the
-answer is saved but the work has not seen it), and *not applied* (a named failure with a
-recovery). A surface may show only the claim its evidence proves; an immediate reply outcome
-may be narrower than the durable claim, and a replayed rendering may state only what the
-durable record proves.
+answer is kept with no delivery attempt, and the work has not seen it), and *not applied* (a
+named failure with a recovery). A surface may show only the claim its evidence proves; an
+immediate reply outcome may be narrower than the durable claim, and a replayed rendering may
+state only what the durable record proves.
 
 **Two-phase delivery**
 The property of a session message that it is first committed durably to the session's
@@ -544,12 +551,19 @@ with a named reason and an alternative — never a grant, never a silent success
 **Wake**
 To resume a cold session by delivering a message into it. Waking costs residency and a
 model turn, so it requires an explicit *confirmed wake* from the user and must be visible in
-the control's copy.
+the control's copy. An unconfirmed explicit send that would wake an idle or cold session is
+refused with `confirmation-required` before any write.
 
 **Confirmed wake**
-The user's explicit agreement that a reply may resume a cold session and spend a turn. It is
-required before any send that would wake a session, and the control's copy must say so
-before the click.
+The user's explicit agreement that a reply may resume a cold or idle session and spend a turn.
+It is required before any send that would wake a session, and the control's copy must say so
+before the click. The approval confirmation dialog is the explicit wake consent for an approval
+decision.
+
+**Confirmation-required refusal**
+The Host refusal for an unconfirmed explicit send that would wake an idle or cold session. It
+writes nothing and performs no session action; the surface presents the same wake step and
+retries with the same delivery id.
 
 **Steer**
 To interrupt a running turn so the reply lands at the agent's next step. Steer is only for
@@ -558,7 +572,8 @@ a running turn and only when the item is blocking; otherwise *record*.
 **Answer matrix**
 The rule table that decides settle/steer/record/deliver/refuse from the item's origin and
 the session's state. Every surface uses the same matrix; the surface never chooses the
-track.
+track. An unconfirmed explicit send that would wake an idle or cold session is refused with
+`confirmation-required` rather than recorded.
 
 **Notice**
 A transcript entry written by the plugin rather than by the user. A delivered reply renders
@@ -568,8 +583,9 @@ attribution honesty, not a cosmetic choice.
 **Idempotency**
 One reply action produces at most one delivery attempt. A repeated delivery id returns the
 recorded attempt only for a lost response of an accepted or in-flight attempt; retrying a
-failed attempt mints a new delivery id and appends a new attempt. A second click while sending
-is a no-op.
+failed attempt mints a new delivery id and appends a new attempt. A pure record appends no
+attempt: its delivery id lives on the answered resolution, and a replay returns the existing
+item unchanged. A second click while sending is a no-op.
 
 **Compare-and-set (CAS)**
 The concurrency rule for every durable write: a write carries the version it read, and a
@@ -582,8 +598,9 @@ and the caller re-reads. Either way one writer wins and the loser is told the tr
 ## 6. Surface vocabulary
 
 **Surface**
-One place the user meets the register. Three surfaces ship plus the settings section: the
-page, the in-session card, the per-session panel, and Settings → Open items capture.
+One place the user meets the register. Four surfaces plus the settings section: the page, the
+in-session pointer seats, the current-chat panel, and Settings → Open items capture. The
+session-header action is an entry into the panel, not a separate surface.
 
 **Inbox**
 The page's list/detail region — the Needs you, Review and History sections, with Snoozed as a
@@ -658,9 +675,9 @@ The view over the same watermark the nav dot uses: it lists exactly the items fi
 last visit. It is a view, not a filter that changes the global counts.
 
 **Snooze**
-The user-facing label for a deferral action whose consequence is a stated return time (see
-*Snoozed*). The internal action is `snooze`. The contract draft's proposed label *Not now* did not
-land in UI copy; use **Snooze**.
+The corpus name for the deferral action whose consequence is a stated return time (see *Snoozed*).
+The control that opens it reads **Not now** in UI copy (the ratified label); the internal action is
+`snooze`. Use **Snooze** for the action in documentation and **Not now** when quoting the control.
 
 **Wake now**
 The user action that returns a snoozed item to Needs you immediately. It is a re-snooze to the
@@ -690,19 +707,35 @@ The top region of History (formerly called the Resolved section) listing replies
 the user but have no terminal acknowledgement yet. Its user-facing label is *Waiting on the agent*;
 the band name itself is corpus vocabulary, not UI copy.
 
-**Card (2026-11-16)**
-Two in-session seats for one raise: the **raise card** at the Turn tail (beneath the closing prose,
-outside the collapsible Tool group) answers plugin-owned items one decision at a time with a pager and
-a receipt; the **tool-row card** is the durable replay/pointer (a receipt for a settled record, a
-pointer for an open one, and the live fallback only when the host does not publish the raise seat).
-Neither seat offers a second live control for one record. A card hydrates by item id and version; the
-raise snapshot is not the truth, the durable record is.
+**Raise banner / Tool-row pointer (2026-12-29)**
+The two in-session pointer seats for one raise. The **raise banner** at the Turn tail (beneath the
+closing prose, outside the collapsible Tool group) shows one counted line and Review per Turn. The
+**tool-row pointer** is the durable per-call row: the same counted pointer for a `raise` result, a
+quiet summary for any other result. Neither renders item rows, a pager, options or answer controls.
+They hydrate no record, only a `raise` action contributes a count, and the count comes from the card
+metadata recorded with the tool result.
+
+**Panel card**
+One Needs-you card in the current-chat panel: kind, waiting time, readable title, detail, quote
+when present, the answer control for a tool-raised item, and its actions (Answer/send, Dismiss,
+Snooze, Open in Open items, Open in new chat). A harness-owned ask renders as a hand-off card with
+one action.
+
+**Card metadata**
+The bounded, versioned payload carried in an `open_items` tool result's metadata. The current
+version records the tool action, so only a `raise` result contributes pointer rows; the older
+version has no action and its rows are scoped by session and call. A pointer reads this metadata;
+the panel and the page read the live record.
+
+**Session-header action**
+The always-present, icon-only entry in the session header, labeled *Open items*, that opens the
+current chat's panel (or its session-scoped page). It carries no count, no guide entry and no
+auto-open.
 
 **Panel**
-The per-session right-panel **digest**: what this conversation still owes the user — this chat's open
-count and the cross-session total, Needs-you and Waiting on the agent bands, a Review hand-off row, a
-collapsed History-here disclosure and the session-scoped inbox doorway. It is not a smaller page
-(no search, no page filter model), and a live harness ask is a pointer only (2026-11-16).
+The current-chat right-panel surface: this chat's Needs-you cards and one compact
+Waiting-on-the-agent line. It has no Review, History, global counts, search or filter row; the page
+owns cross-session triage. Its session scope is structural.
 
 **Source indicator**
 The glyph-plus-word marker on a register row that says how an entry ended without relying
@@ -711,17 +744,15 @@ on colour: `✓ by you` (answered), `✓ muted` (dismissed), `↗` in flight, `�
 
 **Handoff**
 A navigation from one surface to another that carries its scope, for example the panel's
-*View all* opening the register filtered to that session. A handoff changes what the user
-is looking at, not what the register holds.
+*View all in Open items* opening the page filtered to that session, or a card's *Open in new chat*
+opening a fresh chat with an unsent draft. A handoff changes what the user is looking at, not what
+the register holds.
 
 **Answer-as-delivery**
-The rule that answering from the in-session card is a delivery, not a settle: the card owns
-no live request, so its answer travels the ordinary session-message path.
-
-**Card hydration**
-Reading an item record by id and preferring a newer version when the card replays, so the
-card renders current state rather than the snapshot captured at raise time. Not the same as
-Capture's *hydration* (reading a session's ledger from its log); always qualify the sense.
+The rule that answering a tool-raised item from the current-chat panel or the page is not a card
+settle: the item owns no live request, so its answer follows the answer matrix (host-settle where
+a continued question can be settled, otherwise the session-message delivery path). The transcript
+pointer seats never answer.
 
 **Settings section**
 Settings → Open items capture: the user's preferences for capture and model-facing behaviour. No
@@ -932,6 +963,11 @@ The domain has no silent drops: a reply that could not be applied says so.
 
 | Avoid | Status | Use instead | Why |
 |---|---|---|---|
+| raise card, tool-row card | Retired | **raise banner** (the pointer) / **panel card** (the answer) / **tool-row pointer** | The transcript answer card was replaced by the pointer seats and the current-chat panel. |
+| pager | Retired | — (the banner has no pager) | The one-decision-at-a-time stepped transcript flow was removed. |
+| panel digest, Review hand-off, History here, cross-session total | Retired | **current-chat panel**; the page owns Review, History and global counts | The panel is not a digest of the page. |
+| card hydration | Retired | **live record** / **panel read** | The pointer seats do not hydrate; the panel and the page read the record. |
+| header chip | Retired | **session-header action** | The entry exists through the public header-actions slot and carries no count. |
 | fingerprint | Retired | **dedupe key** | The stored identity is the dedupe key; "fingerprint" appears in older design prose only. |
 | pending item | Retired | **open item** / **live ask** | "Pending" conflates an item waiting on the user with a request pending in a session. |
 | notification, alert, reminder | Retired | **nudge** (model), **nav dot** (surface), **notice** (transcript entry) | Three different mechanisms were all called notifications. |
@@ -963,8 +999,8 @@ Each context owns the meaning of these terms; other contexts use them, never red
 |---|---|
 | Attention Register | item, open item, live item, item kind, tier, severity, blocking, authored, derived, inferred, item id, dedupe key (authored and artifact-keyed forms), occurrence, suppressor, tombstone, state, resolution, resolution actor, closure, reopen, resolution log, acknowledgement state, archived item state, retention class, prune, retention policy (windows and caps), Needs you, global counts, in flight, Waiting on the agent |
 | Capture | capture, detect, derive, fold, ledger, projection, artifact, artifact family, detector, closing detector, raise, declaration, roll up, candidate gate, prose gate, ask, promote, suppress, correction, todo aggregate, extraction, backfill, rescan, hydration, replay, fork cut, cursor, capture evidence, quote, batch, supersession |
-| Answering & Delivery | reply, reply descriptor, answerable, answer, settle, deliver, record, claim, two-phase delivery, delivery attempt, delivery id, delivery track, delivery state, delivery evidence, failure code, live ask, ask liveness, mirrored item, allow once, approve & retry, fail closed, wake, confirmed wake, steer, answer matrix, notice, idempotency, compare-and-set, acknowledgement evidence kinds |
-| Surfaces | surface, inbox, page, nav row, dot, Needs you / Review / History sections, Snoozed filter, grouping, lens, facet, source filter, triage order, row, session row, workspace row, detail pane, in-flight band, card, raise card, card hydration, panel, settings section, read model, snapshot, revision, paging cursor, last-visit watermark, completeness flag, page state, handoff, source indicator, answer-as-delivery, freshness, owner fence, degrade truthfully, export, export time |
+| Answering & Delivery | reply, reply descriptor, answerable, answer, settle, deliver, record, claim, two-phase delivery, delivery attempt, delivery id, delivery track, delivery state, delivery evidence, failure code, live ask, ask liveness, mirrored item, allow once, approve & retry, fail closed, wake, confirmed wake, confirmation-required refusal, steer, answer matrix, notice, idempotency, compare-and-set, acknowledgement evidence kinds |
+| Surfaces | surface, inbox, page, nav row, dot, session header, Needs you / Review / History sections, Snoozed filter, grouping, lens, facet, source filter, triage order, row, session row, workspace row, detail pane, in-flight band, raise banner, tool-row pointer, panel card, card metadata, panel, settings section, read model, snapshot, revision, paging cursor, last-visit watermark, completeness flag, page state, handoff, source indicator, answer-as-delivery, freshness, owner fence, degrade truthfully, export, export time |
 | Durability & Integrity | store, record, durable boundary, schema version, migration, retention application (sweep, prune, live-cap application), backfill report, session log, single writer |
 | Model Contract & Consent | `open_items` tool, model-facing surface, nudge, runtime-context line, consent, egress, settings record, opt-in/default-off |
 
@@ -989,6 +1025,7 @@ move between documentation and implementation. Names only — see
 | delivery attempt | `DeliveryRecord`, `DeliveryState`, `DeliveryTrack`, `DeliveryFailureCode` |
 | reply payload | `ReplyPayload` |
 | reply descriptor | `ReplyDescriptor` |
+| card metadata | `CardMeta` (`CardMetaV1`, `CardMetaV2`) |
 | dedupe key | `dedupeKey` (`authoredDedupeKey` / `derivedDedupeKey`) |
 | suppressor | `SuppressorRecord` |
 | capture draft | `DerivedItemDraft` |

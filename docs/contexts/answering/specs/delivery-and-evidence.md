@@ -26,7 +26,7 @@ state the extra conditions this spec uses.
 - **Delivery attempt** — one recorded try at carrying a reply: its delivery id, time, track,
   payload, state, evidence and, when it failed, a failure code. Attempts are append-only; the
   newest attempt for an item is what a surface reads, and an earlier attempt is never rewritten
-  except to add the evidence that proves its next state.
+  except to add the evidence that proves its next state. A pure record appends no attempt.
 - **Delivery id** — the client-minted identity of one attempt. It travels in the reply, in the
   recorded attempt and (for a message) in the transcript source, which is what makes a lost
   response recoverable without a second send.
@@ -51,33 +51,46 @@ state the extra conditions this spec uses.
   only of tracks 1 and 2, and only once per request. Its claim is *Answer applied*.
 - **Deliver** — put the reply into the session as a notice; used only of track 3. Its claim is
   *Sent to session* — never that the work acted on it.
-- **Record** — keep the answer on the item without any message; used when no channel can honestly
-  carry it. Its claim is *Recorded*; it is not a delivery track and produces no delivery evidence.
-  The answered resolution is recorded and the item becomes `awaiting`; its state becomes `resolved`
-  only on acknowledgement evidence or at the window's end. A recorded outcome is distinguishable in
-  the durable record from a settled or sent one, because a later reader must derive the *Recorded*
-  claim rather than guess it.
+- **Record** — keep the answer on the item with no message and no delivery attempt; used when no
+  channel can honestly carry it, or when a reply did not ask to send. Its claim is *Recorded*; it is
+  not a delivery track and produces no delivery evidence. The answered resolution carries the
+  delivery id and the item becomes `awaiting` with a pending acknowledgement. A browser record is
+  not eligible for next-turn acknowledgement, so its state becomes `resolved` at the window's end
+  with acknowledgement `none`. An answer the model records from the session is
+  acknowledgement-eligible. A recorded outcome is distinguishable in the durable record from a
+  settled or sent one by its answered resolution with no delivery attempt, so a later reader
+  derives *Recorded* rather than guesses. A reply that ends in a pure record carries no delivery
+  record.
 - **Acknowledgement** — the register's record of whether the work acted after the answer:
   `pending`, `observed` or `none`. This context owns what counts as evidence and the window policy;
   the register owns the record and applies the transition.
 - **Acknowledgement evidence** — the closed kinds that prove the work acted: a tool result, a
-  continued turn, a retried call, a resumed goal, a completed team task, a next turn.
+  continued turn, a retried call, a resumed goal, a completed team task, a next turn. An
+  acknowledgement moves an awaiting item with a non-failed delivery attempt or an answer the model
+  recorded from the session. A browser pure record has no attempt and no such evidence.
 - **Acknowledgement window** — the policy bound after which a `pending` acknowledgement becomes
   `none` (24 hours by default, configurable within a bounded range). "No acknowledgement observed"
-  is the honest report when the window elapses; it is not a failure claim about the plugin.
+  is the honest report when the window elapses; it is not a failure claim about the plugin. For a
+  browser pure record the window is the honest negative, because no attempt exists for evidence to
+  move.
 - **Resolution** — the recorded outcome that ends an item's active life (answered, dismissed,
   superseded, detector-closed). This context supplies the answer payload and the delivery id; the
-  register records the resolution at acceptance for a settle, and for a session message only when
-  acknowledgement or the window's end supplies it.
+  register records the answered resolution at acceptance for a settle and for a pure record, and
+  for a session message only when acknowledgement or the window's end supplies it.
 - **Claim** — the strongest true statement a surface may make about a reply: *Answer applied*,
   *Sent to session*, *Recorded*, or *Not applied* with the failure's reason. A claim is derived
-  from the durable attempt's evidence; any later reader must derive exactly one claim from the
-  record, and a surface that cannot derive it must not guess or label it *Answer applied* or
-  *Sent to session*.
+  from the durable record's evidence — a settled attempt, a queued or delivered message, or an
+  answered resolution with no delivery attempt (*Recorded*) — and any later reader must derive
+  exactly one claim from the record. A surface that cannot derive it must not guess or label it
+  *Answer applied* or *Sent to session*.
 - **Notice** — a transcript entry written by the plugin rather than by the user. A delivered reply
   is a notice labelled by the plugin's own source kind, carrying the item id and delivery id.
 - **Confirmed wake** — the explicit user confirmation that a send may resume a cold or idle
-  session and spend a turn. It rides the reply and appears in the control's copy.
+  session and spend a turn. It rides the reply and appears in the control's copy. The Host refuses
+  an unconfirmed explicit send that would wake an idle or cold session with `confirmation-required`
+  before any write or session action; the surface presents the same wake step and retries with the
+  same delivery id. The approval confirmation dialog is the explicit wake consent for an approval
+  decision, and a recorded outcome offers no post-record send.
 - **Parked** — a message that was accepted into a session's queue but that nothing will claim: no
   turn is open and no wake occurred. `parked` is a reserved outcome with a recovery, not a silent
   limbo; recognising it needs a reconciliation pass over accepted attempts, and that pass is a
@@ -94,7 +107,8 @@ state the extra conditions this spec uses.
 - **Durability barrier** — the step after a queue write that waits for the session's write to be
   durable. Its failure weakens the restart guarantee, so the claim must say so.
 - **In flight** — the register's view of a reply with no terminal acknowledgement: the item is
-  `awaiting` and the attempt is `settled`, `queued` or `delivered`.
+  `awaiting` and either an attempt is `settled`, `queued` or `delivered`, or an answer with no
+  delivery attempt (a pure record or a model-recorded answer) has a pending acknowledgement.
 
 ## Constraints
 
@@ -102,12 +116,11 @@ state the extra conditions this spec uses.
   channel's acceptance; `queued` needs the session's queue commit; `delivered` needs a committed
   message carrying our delivery id; `acknowledged` needs one of the closed evidence kinds; `failed`
   needs its code. No state is set from timing, from a resolved agent, or from a successful-looking
-  request.
-- **A claim is read from the record, never inferred from the click.** The durable attempt must let
-  any later reader derive exactly one of the four claims. Where the record cannot distinguish a
-  recorded outcome from a settled or sent one, no surface may label it *Answer applied* or
-  *Sent to session*; the honest fallback is that the answer was saved and its transport is not
-  recorded.
+  request. A pure record has no delivery evidence and never claims sent.
+- **A claim is read from the record, never inferred from the click.** The durable record — its
+  attempts and its answered resolution — must let any later reader derive exactly one of the four
+  claims. A recorded outcome is distinguished by an answered resolution with no delivery attempt;
+  no surface may label it *Answer applied* or *Sent to session*.
 - **A settle never resumes a session silently.** Track 2 needs a reachable session, or the same
   explicit confirmed wake a message needs, with the resume-and-spend cost shown and confirmed. A
   settle that cannot show that confirmation records the answer instead, and says the work has not
@@ -116,7 +129,17 @@ state the extra conditions this spec uses.
   prior entry is never rewritten. A repeated delivery id returns the recorded attempt only while
   that attempt is accepted or in flight — the lost-response recovery case — and it does so before
   the state and version guards. A *failed* attempt is never replayed under its old id: retrying it
-  mints a new delivery id and appends a new attempt.
+  mints a new delivery id and appends a new attempt. A pure record has no attempt: its answered
+  resolution carries the delivery id, and a replay of that id returns the existing item unchanged.
+- **A pure record is not a delivery attempt.** It appends no attempt, produces no delivery
+  evidence, leaves the item `awaiting` with its answered resolution and a pending acknowledgement,
+  and is not eligible for acknowledgement evidence. Its 24-hour window is the honest negative. An
+  answer the model records from the session is acknowledgement-eligible because the session
+  produced it. A recorded outcome is terminal: no post-record send action exists.
+- **A wake refusal writes nothing.** An unconfirmed explicit send that would wake an idle or cold
+  session is refused with `confirmation-required` before any attempt is appended, any answer is
+  recorded, or any session action runs. A confirmed retry reuses the refused attempt's delivery
+  id. The approval confirmation dialog is the explicit wake consent for an approval decision.
 - **No automatic retry.** A failed or unknown attempt stays failed or unknown until the user acts.
   Lost-response recovery reuses the delivery id of the accepted or in-flight attempt; retrying a
   failed attempt mints a new delivery id, and a different attempt always gets a new one.
@@ -127,18 +150,20 @@ state the extra conditions this spec uses.
   is stated in the plugin's own words because there are no user words to quote). The item title and
   body are never interpolated: the model must not read model-authored prose as a user instruction.
 - **One message per attempt, one attempt per action.** A settling attempt sends no message; a
-  session-message attempt queues exactly one notice. No reply stacks two deliveries into one
-  settle.
+  session-message attempt queues exactly one notice; a pure record appends no attempt and sends no
+  message. No reply stacks two deliveries into one settle.
 - **The archived check comes before any session work.** Delivering to an archived session is
   silently destroyed, so the refusal happens before resolving an agent, queuing or recording an
   attempt.
-- **A settle records the resolution at acceptance; a message resolves only on evidence.** A settle
-  (tracks 1 and 2) records the answered resolution with its payload and delivery id, and the item
-  becomes `awaiting` carrying it. A session-message reply records **no** resolution at send: the
-  item becomes `awaiting`, the answer it carried lives in the delivery attempt, and it becomes the
-  resolution when acknowledgement is observed — or when the acknowledgement window elapses with
-  `none`. In both cases the item's *state* stays `awaiting` until acknowledgement evidence or the
-  window ends it as `resolved`; no claim that the work acted is made before that evidence.
+- **A settle or pure record carries its resolution at acceptance; a message resolves only on
+  evidence.** A settle (tracks 1 and 2) and a pure record record the answered resolution with its
+  payload and delivery id, and the item becomes `awaiting` carrying it. A session-message reply
+  records **no** resolution at send: the item becomes `awaiting`, the answer it carried lives in the
+  delivery attempt, and it becomes the resolution when acknowledgement is observed — or when the
+  acknowledgement window elapses with `none`. In every case the item's *state* stays `awaiting`
+  until acknowledgement evidence or the window ends it as `resolved`; no claim that the work acted
+  is made before that evidence. A pure record that is not acknowledgement-eligible therefore ends
+  at the window.
 - **The window is deterministic.** It is measured from the answer's recorded time with one injected
   clock; at the window's end `pending` becomes `none`. Nothing else in this spec depends on wall
   clock ordering.
@@ -154,7 +179,8 @@ state the extra conditions this spec uses.
 A reply can fail in ways that look identical from the outside: the request was already answered in
 another window, the session is archived and would swallow the message, the agent is gone, the
 message was accepted but nothing will ever wake it, the host restarted mid-operation, the response
-to the click was lost. The naive surface reports one of two lies — success because the request
+to the click was lost, or a send that would wake an idle session reached the host without the
+user's confirmation. The naive surface reports one of two lies — success because the request
 returned, or a bare failure that hides a message that actually landed. Meanwhile the user's real
 question is not "did the API return?" but "did my answer reach the work, and did the work act on
 it?". Without a delivery ledger, a claim vocabulary and an evidence rule, the register cannot
@@ -162,14 +188,17 @@ answer that question, and its whole point is that it can.
 
 ## Solution
 
-Every reply becomes one recorded attempt with a track, a state, its evidence and — when it fails —
-a named reason. The states follow an evidence ladder: a live request is settled (applied), a
-message is accepted (queued), a message is proven in the transcript (delivered), and the work acts
-(acknowledged). The surfaces may claim only what the newest attempt proves, and four claims are
-kept apart on purpose: *Answer applied*, *Sent to session*, *Recorded*, and *Not applied*. Recovery
-is by delivery id, so a lost response cannot produce a second message. The acknowledgement window
-supplies the one honest negative — "no acknowledgement observed" — rather than silence. A delivered
-reply is a labelled notice, never an impersonation of the user.
+Every reply either becomes one recorded attempt with a track, a state, its evidence and — when it
+fails — a named reason, or, for a pure record, keeps its answer on the item with no attempt at all.
+The states follow an evidence ladder: a live request is settled (applied), a message is accepted
+(queued), a message is proven in the transcript (delivered), and the work acts (acknowledged). The
+surfaces may claim only what the newest attempt or the answered resolution proves, and four claims
+are kept apart on purpose: *Answer applied*, *Sent to session*, *Recorded*, and *Not applied*.
+Recovery is by delivery id, so a lost response cannot produce a second message. A pure record is
+not acknowledgement-eligible unless the session recorded the answer itself; its window is the
+honest negative — "no acknowledgement observed" — rather than silence. An unconfirmed wake is
+refused before any write. A delivered reply is a labelled notice, never an impersonation of the
+user.
 
 ## User Stories
 
@@ -215,9 +244,12 @@ Then  the attempt is recorded as track session-message, state queued
 
 ```
 Given a reply for item-23 (version 1) accepted while its session "sess-iota" is not running
-  and the answer was persisted on the item with no message delivered
-When  a later reader reads item-23's attempts
-Then  the derived claim is "Recorded" and the reader says the work has not seen the answer
+  and the answer was persisted on the item with no delivery attempt
+When  a later reader reads item-23's record
+Then  item-23 is awaiting with its answered resolution carrying the delivery id and a pending
+      acknowledgement
+  and its delivery attempts are empty
+  and the derived claim is "Recorded" and the reader says the work has not seen the answer
   and no surface labels the outcome "Answer applied" or "Sent to session"
 ```
 
@@ -244,6 +276,15 @@ Given an open item whose source session "sess-epsilon" is archived
 When  the reply sends the text "use the corporate registry"
 Then  the host refuses with session-archived before resolving an agent
   and no attempt is recorded, no message is queued, and the item stays open
+```
+
+```
+Given an open item in a session that is idle or cold and an explicit send without the wake
+      confirmation
+When  the host plans the reply
+Then  the host refuses with confirmation-required before any attempt, answer or session action
+  and the item is unchanged
+  and a confirmed retry with the same delivery id follows the normal follow-up path
 ```
 
 
@@ -287,6 +328,12 @@ Then  the surface submits a new delivery id and a second attempt is recorded
   and the failed attempt is not replayed as a success
 ```
 
+```
+Given a pure record for item-24 with delivery id "delivery-record-1" and no delivery attempt
+When  the same answer is submitted again with that delivery id
+Then  the existing item is returned unchanged
+  and no second record and no delivery attempt are appended
+```
 
 ### Story 6 — Acknowledgement is evidenced, then honestly absent
 
@@ -312,6 +359,21 @@ Then  the acknowledgement becomes none and the item resolves
   and the register reports "no acknowledgement observed", not a failure of the answer
 ```
 
+```
+Given a browser pure record for item-25 with acknowledgement pending and no delivery attempt
+When  the log fold reports the work acting after the answer (a next turn)
+Then  item-25 stays awaiting with acknowledgement pending and no deliveries
+  and when the 24-hour window elapses it resolves with acknowledgement none
+```
+
+```
+Given an answer for item-26 that the model recorded from the session with acknowledgement pending
+      and no delivery attempt
+When  the log fold reports the work acting after the answer (a next turn)
+Then  the acknowledgement becomes observed and item-26 resolves
+  and its answered resolution keeps the model's answer
+```
+
 ### Story 7 — The reply is a notice, not an impersonation
 
 ```
@@ -326,11 +388,20 @@ Then  the message's source is the plugin's own notice kind carrying item-22 and 
 ## Design Decisions
 
 - **Four claims, four proofs, each derivable from the record.** *Answer applied* needs a settled
-  request; *Sent to session* needs a queued or delivered message; *Recorded* needs an answer that
-  was persisted with no message; *Not applied* needs a named reason. The claim vocabulary is the
-  closed contract the surfaces render, and the durable record must carry the fact that separates a
-  recorded outcome from a settled or sent one — a claim is never inferred from the click or the
+  request; *Sent to session* needs a queued or delivered message; *Recorded* needs an answered
+  resolution with no delivery attempt; *Not applied* needs a named reason. The claim vocabulary is
+  the closed contract the surfaces render, and the durable record carries the fact that separates
+  a recorded outcome from a settled or sent one — a claim is never inferred from the click or the
   surface's optimism.
+- **A pure record appends no attempt.** Keeping the answer on the item is not a weaker send; it is
+  a different fact. The item becomes awaiting with its answered resolution carrying the delivery
+  id and a pending acknowledgement, but it is not eligible for acknowledgement evidence and the
+  window is its honest negative. An answer the model recorded from the session is eligible because
+  the session produced it. A recorded outcome is terminal; no post-record send reopens it.
+- **A wake refusal writes nothing.** An unconfirmed explicit send that would wake an idle or cold
+  session is refused with `confirmation-required` before any attempt, answer or session action;
+  the surface repeats the wake step with the refused delivery id. The approval confirmation dialog
+  is the explicit wake consent for an approval decision.
 - **The delivery ledger is append-only; its delivery id is idempotent for accepted attempts.** The
   attempt list is the audit trail, the recovery index and the idempotency key in one structure; no
   second structure may hold a competing version of the same fact. Replaying a *failed* attempt
@@ -343,16 +414,18 @@ Then  the message's source is the plugin's own notice kind carrying item-22 and 
 - **Evidence is folded from committed events.** Delivery and acknowledgement evidence arrives from
   the same read-only capture fold that observes everything else; this context never polls a
   session's internals to guess what happened, and a resolved agent is never evidence.
-- **A settle records the decision; a message earns its resolution from the evidence.** A settled
-  answer (tracks 1 and 2) is the decision the user gave, so it is recorded as the item's answered
-  resolution at acceptance and `awaiting` carries it. A session-message reply is only an attempt
-  until the work acts: no resolution is recorded at send, and the answer the attempt carried
-  becomes the resolution when acknowledgement is observed or when the window elapses with `none`.
-  Either way the item's *state* stays `awaiting` until that evidence; recording a message's
-  resolution at send would claim an effect the register cannot see.
+- **A settle or pure record carries its decision; a message earns its resolution from the
+  evidence.** A settled answer (tracks 1 and 2) and a pure record are the decision the user gave,
+  so each is recorded as the item's answered resolution at acceptance and `awaiting` carries it. A
+  session-message reply is only an attempt until the work acts: no resolution is recorded at send,
+  and the answer the attempt carried becomes the resolution when acknowledgement is observed or
+  when the window elapses with `none`. Either way the item's *state* stays `awaiting` until that
+  evidence; recording a message's resolution at send would claim an effect the register cannot
+  see.
 - **The acknowledgement window is the honest negative.** The window exists so a delivered-but-
   ignored answer is reported, not forgotten; a `none` acknowledgement is a fact about the session,
-  not a defect to hide.
+  not a defect to hide. For a browser pure record, which has no attempt for evidence to move, the
+  window is the only way the item resolves — and that is reported as `none`, not as a failure.
 - **Failure codes are a closed vocabulary with a recovery each.** `was-not-applied` means the
   request resolved elsewhere; `cannot-apply` means it can no longer be answered through its
   channel; `session-archived` means restore the session or resolve locally; `agent-unavailable`
@@ -370,7 +443,8 @@ Then  the message's source is the plugin's own notice kind carrying item-22 and 
 - **No settle resumes a session silently.** A continued ask in a cold session is settled only
   with the explicit confirmed wake and its resume-and-spend copy; without that confirmation the
   answer is recorded and the surface says the work has not seen it. Settling must not be a
-  loophole in the wake rule.
+  loophole in the wake rule. An unconfirmed explicit send that would wake an idle or cold session
+  is refused with `confirmation-required` before any write, not recorded.
 - **Recovery precedes retry.** Reading by delivery id is always safer than resubmitting; recovery
   reuses the accepted or in-flight attempt's id, while a retry after a failure mints a new one.
 
@@ -403,8 +477,15 @@ Then  the message's source is the plugin's own notice kind carrying item-22 and 
   asserted through the store/service boundary, so an attempt's append-only behaviour, the item's
   state and the resolution are checked together rather than mocked apart.
 - **Claim vocabulary is asserted as a table**: every outcome maps to exactly one claim sentence,
-  derived from the durable attempt alone; a test fails if a claim could be produced by two
+  derived from the durable record alone; a test fails if a claim could be produced by two
   different outcomes, or if a recorded outcome resolves to *Answer applied* or *Sent to session*.
+  A pure record must derive *Recorded* from its answered resolution and the absence of attempts.
+- **Record and acknowledgement are tested as one story**: a pure record appends no attempt, stays
+  awaiting under next-turn evidence, and resolves through the window with `none`; a model-recorded
+  answer is moved by that evidence. A wake refusal is tested for making no write and for the
+  confirmed retry reusing the same delivery id.
+- **Idempotency is tested for a pure record too**: repeating its delivery id returns the existing
+  item with no second record and no attempt.
 - **Failure codes are tested by cause**, one per scenario: archived, unavailable, thrown queue
   write, failed barrier, lost CAS after queue. The two reserved codes are tested only for the
   absence of a claim: no user-facing outcome may depend on `parked` or `operator-cancelled`.
@@ -430,10 +511,6 @@ Then  the message's source is the plugin's own notice kind carrying item-22 and 
 
 ## Open Questions
 
-- What field carries the distinguishing fact that lets every later reader derive the *Recorded*
-  claim — a track value, an outcome discriminator, or a dedicated recorded attempt? *The claim must
-  be derivable either way; the representation is undecided. The register and durability owners
-  should answer it before a surface renders a stored claim.*
 - Once the deferred reconciliation pass exists, should a parked delivery be re-woken automatically
   at the next host activation, or always wait for the user? *The product owner decides; the
   reserved code and the delivery id already support either.*

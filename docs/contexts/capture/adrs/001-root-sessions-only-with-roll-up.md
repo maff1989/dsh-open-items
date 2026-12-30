@@ -53,7 +53,8 @@ conversation may resolve or dismiss it.
   demote legitimate root conversations and misfile their items.
 - **Raise from the child but file it on the child, with a link to the root.** Rejected: the user
   does not read the child's transcript; the item would be visible only through the inbox, with no
-  card in the conversation that can answer it, and dedupe would not merge with the lead's raise.
+  in-session seat in the conversation that can answer it, and dedupe would not merge with the
+  lead's raise.
 - **Let the subagent resolve the item once it believes the user answered.** Rejected outright: it
   is the model impersonating the user in a session where no user spoke.
 
@@ -62,9 +63,13 @@ conversation may resolve or dismiss it.
 - A subagent's detected and inferred output is invisible to the user. That is the intended
   boundary, and the rule is enforced on both driving paths so a child cannot slip items in through
   the live drive.
-- Rolled-up items have no in-session card in the root until the lead re-raises the same decision;
-  they surface in the panel and the inbox with their evidence instead. This is acceptable:
-  the card is a convenience of the declaring call, not the item's home.
+- Rolled-up items have no in-session pointer in the root until the lead re-raises the same
+  decision; they surface in the panel and the inbox with their evidence instead. This is
+  acceptable: the pointer is a convenience of the declaring call, not the item's home.
+- **Update (2026-12-29):** the in-session seat is now a Turn-tail banner and tool-row pointer, with
+  the current-chat panel as the answer surface. A rolled-up item therefore surfaces in the root
+  chat's current-chat panel without a pointer in the root until the lead re-raises. The
+  root-ownership decision itself is unchanged.
 - The classification is the harness's, so Capture inherits the shared kernel's dependency: a host
   that cannot classify sessions treats them as root. The kernel contract requires the facts.
 - The roll-up rule is exercised by the declared ingress

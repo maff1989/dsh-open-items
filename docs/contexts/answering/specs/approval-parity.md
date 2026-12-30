@@ -72,6 +72,8 @@ state the extra conditions this spec uses.
 - **Deliberate decision** — an Allow or Deny is submitted only after an explicit confirmation that
   names the action and states its one-off nature. A one-click grant or a one-click denial is a
   defect: for a permission control, friction that says what is happening is part of the contract.
+  That confirmation is also the explicit wake consent for an approval decision that travels to
+  the session; no second wake step follows it.
 
 ## Constraints
 
@@ -87,7 +89,10 @@ state the extra conditions this spec uses.
   claiming to grant would misreport what happened. The only path is the card that owns the
   request.
 - **An authored decision is never merely recorded.** If it cannot be delivered, the Host refuses
-  and asks for the explicit confirmed send. Recording it would claim a grant the work never saw.
+  and asks for the explicit confirmed send. An unconfirmed explicit approval send that would wake
+  an idle or cold session is refused with `confirmation-required` before any write; the approval
+  confirmation dialog supplies that confirmation. Recording it would claim a grant the work never
+  saw.
 - **One request, one decision, settle-once.** Once a decision is recorded the item leaves the open
   state; a second decision, however it arrives, loses to the state and version guards. The same
   decision resubmitted with the same delivery id returns the recorded attempt and applies nothing.
@@ -233,16 +238,18 @@ Then  the host delivers a notice instructing the work to re-issue the action
 
 ```
 Given an authored approval (item-37, version 2) in a live idle session "sess-theta"
-When  the user confirms "Send & resume now" with Allow once
+When  the user confirms Allow once in the approval confirmation dialog that states the send may
+      resume the session and spend a turn
 Then  one notice carrying "Approved (one-off)." is queued into sess-theta
   and the claim is "Sent to session", never "Answer applied"
   and item-37 becomes awaiting and no grant is recorded
+  and no separate wake confirmation step is shown
 ```
 
 ```
 Given the same authored approval item-37 in sess-theta
-When  the user submits Allow once without the wake confirmation
-Then  the host refuses with a bad request that asks for the explicit confirmed send
+When  the user submits Allow once without the dialog's wake confirmation
+Then  the host refuses with confirmation-required before any write
   and nothing is recorded, nothing is sent, and item-37 stays open
 ```
 

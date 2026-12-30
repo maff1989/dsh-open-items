@@ -78,10 +78,10 @@ consumers, and the register may not depend on a surface concept.
 - **Session topology** — root versus subagent classification, turn boundaries, workspace
   membership, message provenance and the identifier vocabulary. The shared kernel owns them;
   the register keys on them.
-- **Presentation** — the page, nav dot, sections, grouping controls, rows, detail pane, card,
-  panel, settings section, keyboard, accessibility, i18n, offline states, export formats and
-  the trigger policy for freshness. Those belong to Surfaces. The register publishes the
-  snapshot and the revision; Surfaces own what freshness *does*.
+- **Presentation** — the page, nav dot, sections, grouping controls, rows, detail pane, raise
+  banner, panel card, panel, settings section, keyboard, accessibility, i18n, offline states,
+  export formats and the trigger policy for freshness. Those belong to Surfaces. The register
+  publishes the snapshot and the revision; Surfaces own what freshness *does*.
 - **The model-facing contract** — the `open_items` tool's wording and actions, the nudge, the
   runtime-context line, consent, egress and the settings record. Model Contract & Consent owns
   them, and Capture executes the ingress.

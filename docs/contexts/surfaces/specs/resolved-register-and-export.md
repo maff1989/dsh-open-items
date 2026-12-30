@@ -408,8 +408,10 @@ Then  the dialog reports the failure with a named reason and no success
 - **A per-format default for transcript excerpts** — whether a format should include body and quote
   by default, or always require the reader to opt in, is a privacy-vs-convenience decision. *Seam:*
   the include-excerpts option and the dialog summary.
-- **A per-session sidebar pip or session header chip into the session-filtered register** — recorded
-  with the other doorway decisions in [../CONTEXT.md](../CONTEXT.md).
+- **A per-session sidebar pip into the session-filtered register** — the session-header action
+  already opens the current chat's panel or its session-scoped page; a pip that opens the
+  session-filtered register directly remains deferred, with the other doorway decisions in
+  [../CONTEXT.md](../CONTEXT.md).
 
 ## Testing Strategy
 

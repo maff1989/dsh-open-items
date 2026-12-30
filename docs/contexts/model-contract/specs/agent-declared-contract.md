@@ -2,7 +2,7 @@
 
 **Context(s):** Model Contract & Consent (owns) · Capture (declared raises, roll-up) · Attention
 Register (identity, kind, severity, blocking, lifecycle) · Answering & Delivery (a recorded answer
-is not a delivery) · Surfaces (the in-session card) · **Date:** 2026-11-15
+is not a delivery) · Surfaces (the pointer seats and current-chat panel) · **Date:** 2026-11-15
 
 > Intent spec. It states what the capability is for and what it must do; it does not describe
 > files, functions or snippets. The code and the operator documents own the mechanics.
@@ -19,7 +19,8 @@ is not a delivery) · Surfaces (the in-session card) · **Date:** 2026-11-15
   request, so a second tool would tax every turn.
 - **Raise action** — declares one item. It requires a title (at most 120 characters); everything
   else has a default: kind `decision`, severity 2, blocking true, no options, no quote, no detail.
-  The optional detail is at most 2000 characters and is kept behind the card; options are trimmed,
+  The optional detail is at most 2000 characters and is kept on the item, not printed by a pointer;
+  options are trimmed,
   de-duplicated and bounded, with order preserved; the quote is evidence, at most 300 characters.
 - **List action** — reads the register. It defaults to open items, newest first, and may be
   filtered by state and kind. It never changes a record.
@@ -51,17 +52,18 @@ is not a delivery) · Surfaces (the in-session card) · **Date:** 2026-11-15
   drives directly; a session created by another session to delegate work. Classification is the
   harness's, not the presence of a parent id.
 - **Register** — the durable domain memory holding the install's items; a declaration is recorded
-  in it, and it (not the tool or the card) decides identity, dedupe and lifecycle.
+  in it, and it (not the tool or the surface) decides identity, dedupe and lifecycle.
 - **Session log** — the harness's durable per-session event log. The plugin reads it and never
   writes it ([glossary §8](../../../UBIQUITOUS_LANGUAGE.md#8-durability-vocabulary)).
-- **Inbox / panel** — the page's sections where the user meets open items; the per-session surface
+- **Inbox / panel** — the page's sections where the user meets open items; the current-chat panel
   listing what that conversation still owes the user. Both are views of the register, not records.
 - **Attention / Needs you** — the register's computed predicate for the user's live attention.
   A declaration is counted by it only through the same predicate every other item obeys, and a
   candidate never is ([glossary §9](../../../UBIQUITOUS_LANGUAGE.md#9-measures-and-predicates)).
 - **Acknowledgement** — whether the work acted on the user's answer: `pending` when the answer is
   recorded, `observed` when evidence appears, `none` when the window elapses. The resolve action
-  sets `pending` and makes no stronger claim.
+  sets `pending` and makes no stronger claim. A model-recorded answer is acknowledgement-eligible
+  because the session produced it; a browser pure record with no delivery attempt is not.
 - **Live ask** — a harness question or approval currently pending in a session, with a real request
   and an owner. The resolve action records an answer; it never settles a live ask
   ([glossary §5](../../../UBIQUITOUS_LANGUAGE.md#5-answering-and-delivery)).
@@ -85,8 +87,9 @@ is not a delivery) · Surfaces (the in-session card) · **Date:** 2026-11-15
   the work acknowledges it or when the acknowledgement window elapses with no evidence. In both
   cases the item's state becomes `resolved` only then. A declaration's answer recorded through the
   tool was already given by the user in the conversation, so the resolve action records the
-  resolution immediately (item `awaiting`, acknowledgement `pending`); a dismissal is immediate and
-  awaits no acknowledgement. The kinds this spec uses are `answered` and `dismissed`.
+  resolution immediately (item `awaiting`, acknowledgement `pending`) with no delivery attempt;
+  because the session recorded it, that answer is acknowledgement-eligible. A dismissal is
+  immediate and awaits no acknowledgement. The kinds this spec uses are `answered` and `dismissed`.
 - **Resolution actor** — who is recorded as having acted: `user` for a human action in a surface,
   `model` for the agent recording what the user said in the conversation.
 - **Refusal value** — a normal result that names why an action was not applied, with no partial
@@ -97,8 +100,11 @@ is not a delivery) · Surfaces (the in-session card) · **Date:** 2026-11-15
   results are bounded.
 - **Row (model-facing)** — one bounded projection of an item in a result: id, kind, state, title,
   a detail preview and the full detail length when a detail exists.
-- **Card** — the in-session surface attached to the tool row, hydrated by item id and version. A
-  card is a snapshot, not the truth; the register is the truth.
+- **Raise pointer and panel card** — the in-session pointer at the Turn tail or tool row (a count
+  and Review), and the card in the current-chat panel that renders the live record with its answer
+  control. The pointer reads the bounded card metadata recorded with the tool result; it does not
+  hydrate an item, and the record is the truth. The metadata records the tool action, so only a
+  `raise` result contributes a pointer count.
 - **Nudge** — the opt-in instruction section telling the agent when to raise and resolve. Guidance,
   not state; off by default; not a runtime-context line.
 - **Runtime-context line** — the designed single context line telling a fresh session about open
@@ -130,8 +136,9 @@ is not a delivery) · Surfaces (the in-session card) · **Date:** 2026-11-15
    taxonomy is repeated on the kind parameter because the model sees it while filling the argument.
 4. **Result bounds are transcript bounds.** Every result carries one summary line, at most five
    rows, a detail preview of at most 280 characters with the full detail length beside it, an exact
-   total and a truncation flag. The card payload never travels in the transcript; the full item is
-   behind the card.
+   total and a truncation flag. The result also carries bounded card metadata in the tool-result
+   metadata: the tool action plus the bounded item rows. The full item record does not travel; the
+   pointer seats render only a count or a quiet summary from that metadata.
 5. **Ordering and determinism.** A list result is ordered newest-first by creation; ids are
    creation-ordered, so the same register and query produce the same rows. A re-raise of a still-open
    item returns the existing item, not a new one, however the title's case or spacing differs. The
@@ -146,8 +153,10 @@ is not a delivery) · Surfaces (the in-session card) · **Date:** 2026-11-15
    from the root conversation that owns the item. A subagent has no human in its context, and a
    different conversation never saw the answer; both are refused with a reason the agent can act on.
 8. **A recorded answer is never a delivery claim.** The resolve action records the answer with
-   actor `model`, the item becomes `awaiting`, and the acknowledgement is `pending`. The claim
-   "sent" or "applied" belongs to the delivery tracks and is only made with delivery evidence.
+   actor `model`, the item becomes `awaiting`, and the acknowledgement is `pending`; no delivery
+   attempt is appended. Because the session recorded the answer, it is acknowledgement-eligible for
+   that session. The claim "sent" or "applied" belongs to the delivery tracks and is only made with
+   delivery evidence.
 9. **No session-log writes, ever.** No action of this tool writes a session event; the item record
    and its bounded history are the audit trail. The tool stamps the calling session and the call
    that raised the item onto the record, and does nothing else to the conversation.
@@ -204,8 +213,8 @@ artifact, a human action, or a declaration someone made.
 
 ## User Stories
 
-1. As the user, I want an item the agent declares to appear in the register and in a card in the
-   conversation, so the decision survives the chat and can be answered later.
+1. As the user, I want an item the agent declares to appear in the register and in a pointer in
+   the conversation, so the decision survives the chat and can be answered later.
 2. As the user, I want a re-declaration of the same decision to merge with the open item, so my
    register does not fill with duplicates.
 3. As the user in a conversation with a teammate, I want the teammate's declaration to reach my
@@ -260,8 +269,9 @@ When  the subagent calls open_items with action "raise" and title "Ship the migr
 Then  the register holds one item attributed to session "session-7", with session "sub-3" recorded
       as the asker and the item's dedupe key computed from "session-7"
 And   the summary says the item was raised to the parent conversation
-And   the item surfaces in the root conversation's panel and in the inbox, not in the subagent's
-      transcript
+And   the item surfaces in the root conversation's current-chat panel and in the inbox
+And   the subagent's raise result is a pointer to that root item, not a separate item in the
+      subagent's own session
 ```
 
 ### Story 4 — A subagent cannot settle for the user
@@ -384,8 +394,9 @@ And   the plugin writes no session event for the step
   changes.
 - **Terse results are a privacy and honesty decision as much as a cost one.** A result that printed
   a whole item would put declaration text into every later request and blur the difference between
-  the card (the reading surface) and the transcript (the audit trail). Previews are bounded; the
-  total and the truncation flag make the bound visible rather than hidden.
+  the current-chat panel and the page (the reading surfaces) and the transcript (the audit trail).
+  Previews are bounded; the total and the truncation flag make the bound visible rather than
+  hidden.
 - **Dedupe is reported, not assumed.** A re-raise returns the existing item and says so; a re-raise
   after an answer is a new item, because the new request was not answered by the old answer.
 - **Roll-up re-keys ownership, not just display.** The stored session and the dedupe key become the
@@ -455,7 +466,8 @@ And   the plugin writes no session event for the step
   states what the agent may ask for.
 - The candidate gate, the prose gate and extraction — Capture owns when they run; the consent
   spec owns whether extraction may run.
-- The card's rendering and interaction, and the settings section — Surfaces owns them.
+- The pointer seats' and panel cards' rendering and interaction, and the settings section — Surfaces
+  owns them.
 - Team-task capture — the item kind exists, but the liveness gate that would justify capturing
   team tasks is deliberately not designed (recorded in Capture's context).
 - Model access to the register beyond these four actions: no bulk read, no query language, no
@@ -479,5 +491,5 @@ And   the plugin writes no session event for the step
   register owns the actor vocabulary, so the answer belongs there and the tool contract follows it.
 - **Should a raised item count as "Needs you" before the user has seen the declaration?** A
   severity-1 declaration is counted immediately by the Needs-you predicate; whether declarations
-  should be exempt until the card is first shown is a product question for the attention register,
-  and this context will follow whatever the register decides.
+  should be exempt until the pointer is first shown is a product question for the attention
+  register, and this context will follow whatever the register decides.

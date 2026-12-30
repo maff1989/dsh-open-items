@@ -1,6 +1,6 @@
 # Inbox and register read model
 
-**Context(s):** Attention Register; consumed by Surfaces (page, card, panel) and by the
+**Context(s):** Attention Register; consumed by Surfaces (page, pointer seats, panel) and by the
 model-facing list through Model Contract's bounds · **Date:** 2026-11-15
 
 > Intent spec. It states what the capability is for and what it must do; it does not describe

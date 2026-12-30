@@ -48,17 +48,24 @@ harness. [CONTEXT_MAP.md](../../CONTEXT_MAP.md) owns the boundaries; in brief:
 - **The three delivery tracks** — client-settle, host-settle, session-message — and their
   preconditions, downgrades and refusals.
 - **Wake and interruption rules** — never wake unconfirmed; never steer a turn that is not
-  running; never spend a turn without the user seeing the cost.
+  running; never spend a turn without the user seeing the cost. An unconfirmed explicit send that
+  would wake an idle or cold session is refused with `confirmation-required` before any write; the
+  approval confirmation dialog is the explicit wake consent for an approval decision.
 - **The reply guards and their canonical order** — (1) request identity and a delivery id, (2)
   payload validation, (3) item exists, (4) the approval origin/track combination, (5) duplicate
   delivery id (an accepted or in-flight attempt is returned; a failed one needs a new id), (6) the
   item is answerable (candidates are not), (7) the expected version and state check, (8) the
-  session is not archived, (9) delivery planning.
+  session is not archived, (9) delivery planning, including the refusal of an unconfirmed
+  explicit send that would wake an idle or cold session.
 - **Delivery attempts and evidence** — delivery id, track, state, evidence, failure codes, and
-  the two-phase boundary between queued and delivered.
+  the two-phase boundary between queued and delivered. A pure record appends no delivery attempt.
 - **Acknowledgement evidence and window** — what counts as the work having acted, and the policy
-  bound after which the honest report is "no acknowledgement observed". The acknowledgement
-  record itself is a field of the item, stored and transitioned by the register.
+  bound after which the honest report is "no acknowledgement observed". A browser pure record is
+  not acknowledgement-eligible; an answer the model recorded from the session is. The
+  acknowledgement record itself is a field of the item, stored and transitioned by the register.
+- **Record outcome** — keeping an answer on the item with no message and no delivery attempt: the
+  answered resolution carries the delivery id, the item becomes awaiting with a pending
+  acknowledgement, and a recorded outcome is terminal (no post-record send).
 - **Notice attribution** — a delivered reply enters the transcript as the plugin's own notice,
   with the item and delivery ids, and never as the user's own message.
 - **Approval parity** — the origin split between mirrored and authored approvals, the same-live-
@@ -98,13 +105,17 @@ harness. [CONTEXT_MAP.md](../../CONTEXT_MAP.md) owns the boundaries; in brief:
    explicit *confirmed wake*, after the surface has said that doing so resumes the session and
    spends a turn. No render, no list refresh and no automatic retry ever wakes a session, and a
    continued ask that can only be settled by resuming is recorded instead when that confirmation
-   is absent. *Because* waking is permanent residency plus a model turn, and a plugin may not spend
-   either silently.
+   is absent. An unconfirmed explicit send that would wake an idle or cold session is refused
+   with `confirmation-required` before any write; the surface repeats its wake step with the same
+   delivery id. *Because* waking is permanent residency plus a model turn, and a plugin may not
+   spend either silently.
 3. **Never claim more than is evidenced.** *Answer applied*, *sent to session*, *recorded* and
    *not applied* are four different claims with four different proofs, and every claim must be
    derivable from the durable record alone. A queued message is not an answer; an unknown outcome
    is not a success; a settle is never shown as a send; a recorded answer is never labelled
-   applied or sent. *Because* the register's value is that its receipts can be trusted.
+   applied or sent. A pure record has no delivery attempt and is not eligible for next-turn
+   acknowledgement; an answer the model recorded from the session is. *Because* the register's
+   value is that its receipts can be trusted.
 4. **Settle once.** A live request has exactly one outcome. A second decision — from a stale row,
    a second tab, another window or the model — cannot be applied; the loser is told that it lost
    and shown the winner. *Because* a request that appears answerable after it settled is a
@@ -114,17 +125,20 @@ harness. [CONTEXT_MAP.md](../../CONTEXT_MAP.md) owns the boundaries; in brief:
    never be applied after the request ended. *Because* a late grant would make the transcript a
    fiction and the request boundary meaningless.
 6. **A decision is never merely recorded.** An approval decision that cannot be delivered is
-   refused with a named reason and a recovery; it is not stored as if the work had seen it.
-   *Because* recording a grant nobody received claims an authority the user never exercised.
+   refused with a named reason and a recovery; it is not stored as if the work had seen it. An
+   unconfirmed approval send that would wake an idle or cold session is refused with
+   `confirmation-required` before any write. *Because* recording a grant nobody received claims an
+   authority the user never exercised.
 7. **No silent drops.** Every refusal and failure is a named value with the recovery the user can
    take: the archived session that would swallow a message, the absent agent, the moved item, the
    unknown outcome. *Because* a reply that vanishes is indistinguishable from one the work
    ignored, and both destroy trust.
 8. **One action, one attempt.** One reply action produces at most one delivery attempt and at
    most one message; a repeated delivery id returns the accepted or in-flight attempt instead of
-   acting again, while retrying a failed attempt is a new attempt with a new id. *Because* a double
-   click and a lost response must collapse into one decision, and a known failure must not be
-   replayed as an unknown one.
+   acting again, while retrying a failed attempt is a new attempt with a new id. A pure record
+   appends no attempt: its delivery id lives on the answered resolution, and a replay returns the
+   existing item unchanged. *Because* a double click and a lost response must collapse into one
+   decision, and a known failure must not be replayed as an unknown one.
 9. **Attribution is not cosmetic.** A delivered reply is a notice under the plugin's own source
    kind carrying the item id and the delivery id; its body is one attribution line plus the
    user's words. It is never written as the user's own message and never carries item prose as
@@ -148,15 +162,15 @@ harness. [CONTEXT_MAP.md](../../CONTEXT_MAP.md) owns the boundaries; in brief:
 | **Ask liveness** (Capture's observe-only carrier) | For a derived live ask: *live*, *not-live*, or *unknown* — positive evidence only. | `unknown` proceeds on the branch that is recordable; `not-live` refuses and records nothing as applied. |
 | **Session bridge capabilities** (harness) | Settle a continued ask, steer, follow-up, durability flush — each optional and feature-detected. | The capability flag is false and the track degrades with a named reason; nothing fabricates a channel. |
 | **Connection fence** (route) | Only the install owner's browser reaches the reply route. | Every other peer is refused `forbidden`; no reply is attempted. |
-| **Delivery/acknowledgement evidence** (Capture's fold) | Committed log facts with coordinates: a message with our delivery id landed; the work acted after the answer. | Evidence is applied only as evidence; a missing fact changes nothing and the acknowledgement window remains the fallback. |
+| **Delivery/acknowledgement evidence** (Capture's fold) | Committed log facts with coordinates: a message with our delivery id landed; the work acted after the answer. A browser pure record has no attempt and is not acknowledgement-eligible; an answer the model recorded from the session is. | Evidence is applied only as evidence; a missing fact changes nothing and the acknowledgement window remains the fallback. |
 
 ## Outbound contracts
 
 | Contract | Consumer | Guarantee | Stability |
 |---|---|---|---|
-| **Reply contract** | Surfaces | Request shape (item id, expected version, delivery id, payload, requested track, confirmed wake); the reply descriptor's meaning; the outcome claim (`applied` / `sent` / `recorded`); the recorded attempt with its state and failure. | Versioned with the wire protocol. Adding a failure code is additive; changing what a claim means is a breaking change. |
+| **Reply contract** | Surfaces | Request shape (item id, expected version, delivery id, payload, requested track, confirmed wake); the reply descriptor's meaning; the outcome claim (`applied` / `sent` / `recorded`); the recorded attempt with its state and failure; the `confirmation-required` refusal and its same-id retry. | Versioned with the wire protocol. Adding a failure code is additive; changing what a claim means is a breaking change. |
 | **Capability advertisement** | Surfaces, the handshake | Whether this Host can record a client settle, settle a continued ask, and deliver a message. | A control is offered only when its capability is advertised. |
-| **Delivery evidence for the register** | Attention Register | Append-only attempts, one per delivery id; the answered resolution payload — recorded at acceptance for a settle, and recorded for a message only when acknowledgement or the window resolves it; evidenced transitions to `delivered` and `acknowledged` that move the item's state; the distinguishing fact for every claim. | The attempt schema is the register's to store; the evidence kinds and their meaning are ours. |
+| **Delivery evidence for the register** | Attention Register | Append-only attempts, one per delivery id; the answered resolution payload — recorded at acceptance for a settle and for a pure record (which appends no attempt), and recorded for a message only when acknowledgement or the window resolves it; evidenced transitions to `delivered` and `acknowledged` that move the item's state; the distinguishing fact for every claim; the acknowledgement-eligibility split between a delivery attempt and a model-recorded answer. | The attempt schema is the register's to store; the evidence kinds and their meaning are ours. |
 | **Session message contract** | The harness, and every transcript reader | One durable message per attempt, source kind `open-items` / form `notice`, carrying item id and delivery id, one attribution line and the user's verbatim words. | Idempotent by delivery id; never the user's source kind; never item prose as an instruction. |
 | **Refusal vocabulary** | Surfaces | Stable reason codes for a reply that could not travel, and named delivery failure codes for one that could not land. | Codes are additive; a refusal always carries a recovery. |
 
@@ -197,8 +211,9 @@ adds only the conditions it uses them under.
   one action, one attempt; and who decides when two writers race.
 - **Claim** — the strongest true statement a surface may make about one reply: *Answer applied*,
   *Sent to session*, *Recorded*, or *Not applied* with its reason. A claim is derived from the
-  durable attempt's evidence, never from the click; a later reader must be able to derive exactly
-  one claim, and a surface that cannot must not guess.
+  durable record's evidence, never from the click; a later reader must be able to derive exactly
+  one claim, and a surface that cannot must not guess. A pure record derives *Recorded* from its
+  answered resolution and the absence of attempts.
 - **Owner fence** — the rule that the reply route admits only the install owner's browser; any
   other peer is refused `forbidden`.
 
@@ -208,9 +223,22 @@ adds only the conditions it uses them under.
   three named tracks, the surface requests and the host decides.
 - [ADR 002 — approvals through the live card only](adrs/002-approvals-through-the-live-card-only.md):
   one request, one decision, Allow once, never retroactive, fail closed.
+- **The page and the current-chat panel share one answer plan; the pointer seats never answer
+  (2026-12-29).** The Turn-tail raise banner and the tool row are pointers only. The page and the
+  current-chat panel use the same plan, wake confirmation and settle controller, so the answer
+  matrix and claim wording have one implementation. See
+  [Surfaces ADR 003](../surfaces/adrs/003-pointer-banner-and-panel-cards.md).
+- **A pure record appends no delivery attempt (2026-12-29).** It keeps the answered resolution
+  and a pending acknowledgement on the item but is not eligible for next-turn acknowledgement;
+  the window is its honest negative. An answer the model recorded from the session is eligible.
+  A recorded outcome is terminal: there is no post-record send.
+- **A wake refusal writes nothing (2026-12-29).** An unconfirmed explicit send that would wake an
+  idle or cold session is refused with `confirmation-required` before any write; the surface
+  repeats the wake step with the same delivery id. The approval confirmation dialog is the
+  explicit wake consent for an approval decision.
 - The specs record the decisions a reader must know before changing behaviour:
-  [inline-answering.md](specs/inline-answering.md) (the matrix and the card-as-delivery rule),
-  [delivery-and-evidence.md](specs/delivery-and-evidence.md) (the claims and the evidence
+  [inline-answering.md](specs/inline-answering.md) (the matrix and the shared page/panel answer
+  path), [delivery-and-evidence.md](specs/delivery-and-evidence.md) (the claims and the evidence
   ladder), [approval-parity.md](specs/approval-parity.md) (the origin split and the retry
   instruction).
 
@@ -225,9 +253,6 @@ adds only the conditions it uses them under.
   refused and handed to the session. The seam is a batch reply intent in the payload vocabulary.
 - **Coalescing several answers to one session into one turn** — each reply is its own attempt
   by default; the seam is the delivery ledger, which could carry one attempt for several items.
-- **Re-sending a recorded answer later** — a recorded answer is kept on the item; whether a later
-  click delivers it as a new attempt or requires the user to reopen the item is not decided. The
-  seam is the durable answer payload.
 - **Classifying and recovering a parked delivery** — `parked` is the reserved name for a queued
   delivery that nothing claims; recognising one needs a reconciliation pass over accepted attempts
   with no acknowledgement, which is deferred together with whether the Host may re-wake it. The

@@ -2,8 +2,9 @@
 
 Development-only tooling for the shared components
 (`src/client/ui/components/`), the Phase 4 page (`src/client/ui/page-v2.tsx`),
-the two Phase 5 seats (`src/client/ui/card/RaiseCard.tsx`,
-`src/client/ui/panel/OpenItemsPanel.tsx`) and the Phase 7 read/consent surfaces
+the Phase 5 pointer seats and current-chat panel
+(`src/client/ui/card/RaiseBanner.tsx`, `src/client/ui/panel/OpenItemsPanel.tsx`)
+and the Phase 7 read/consent surfaces
 (the History tab `src/client/ui/register/register-tab.tsx`, its
 `export-dialog.tsx`, and `src/client/ui/settings/SettingsPage.tsx`). It renders
 the **real components** from the fixture catalogue in a `file://` page and
@@ -21,15 +22,16 @@ requirements are Node 24, the repo's `esbuild` dev dependency and
 
 ```sh
 node scripts/ui-shots.mjs --list            # scenario catalogue + matrix + release set
-node scripts/ui-shots.mjs                   # full run (376 screenshots)
-node scripts/ui-shots.mjs --only=page       # the Phase 4 page (68 screenshots)
-node scripts/ui-shots.mjs --only=card       # the raise card (40 screenshots)
-node scripts/ui-shots.mjs --only=panel      # the session panel (40 screenshots)
+node scripts/ui-shots.mjs                   # full run (388 screenshots)
+node scripts/ui-shots.mjs --only=page       # the Phase 4 page (104 screenshots)
+node scripts/ui-shots.mjs --only=card       # the raise banner (16 screenshots)
+node scripts/ui-shots.mjs --only=panel      # the current-chat panel (40 screenshots)
 node scripts/ui-shots.mjs --only=history    # History tab (40 screenshots)
 node scripts/ui-shots.mjs --only=export     # export dialog (40 screenshots)
 node scripts/ui-shots.mjs --only=settings   # Settings section (40 screenshots)
 node scripts/ui-shots.mjs --only=queue,detail
 node scripts/ui-shots.mjs --only=states --widths=390   # quick smoke (no release shots)
+node scripts/ui-shots.mjs --only=card,panel --widths=1440   # pointer and panel at 1440
 node scripts/ui-shots.mjs --only=page --widths=1440    # page states at 1440 + release triage
 node scripts/ui-shots.mjs --force-css       # re-extract host CSS, then render
 node scripts/ui-shots/extract-css.mjs       # regenerate host CSS only
@@ -47,9 +49,9 @@ node scripts/ui-shots/extract-css.mjs       # regenerate host CSS only
   own frame and container queries), because the composition root owns that
   stylesheet's injection just like the component sheets.
 - The `card` and `panel` scenarios additionally inject the real `CARD_STYLES` /
-  `PANEL_STYLES` plus the shared `ROW_STYLES` units they compose with (the answer
-  option list, the kind mark and the delivery label). Those sheets are scoped to
-  those scenarios so the existing component shots keep their current pixels.
+  `PANEL_STYLES` plus the shared `ROW_STYLES` units they compose with (the kind
+  mark, the answer form and the detail units). Those sheets are scoped to those
+  scenarios so the existing component shots keep their current pixels.
 - The `history` and `export` scenarios inject `PAGE_STYLES + ROW_STYLES +
   REGISTER_STYLES` (the page's shared state/banner/search units, the kind and
   detail units, and the History section sheet); `settings` injects the real
@@ -87,8 +89,8 @@ node scripts/ui-shots/extract-css.mjs       # regenerate host CSS only
 | `shortcuts` | `ShortcutSheet` open over a small queue |
 | `settled` | read-only `ItemDetail` for a settled record (the History record detail) |
 | `page` | real `QueuePageV2` over a fake injected face: shipped flat urgency queue + one selected detail; `state=grouped` (Session-grouped list), `state=empty` (empty section), `state=review` (Review section: folded 3-suggestion sibling group, two lone suggestions, automatic-closure notice with its reason disclosure open), `state=review-expanded` (same review data, sibling group unfolded) |
-| `card` | real `RaiseCard` in a conversation seat: default (pager 1 of 3 + answer controls), `state=second` (pager 2 of 3), `state=receipt` (collapsed raise receipt + record pointer) |
-| `panel` | real `OpenItemsPanel` session digest in a right-sidebar box: needs-you rows, Waiting band, Review hand-off, collapsed History, footer; `state=empty`, `state=offline` (cold failed read) |
+| `card` | real `RaiseBanner` in a conversation seat: one counted line ("3 items raised") and its Review action, from a recorded `open_items` result with card metadata version 2 |
+| `panel` | real `OpenItemsPanel` current-chat panel in a right-sidebar box: three Needs-you cards (two tool-raised with answer forms, one harness-owned hand-off), one Waiting-on-the-agent line and the footer; `state=empty`, `state=offline` (cold failed read) |
 | `history` | real `RegisterTab` over a fake `RegisterStore`: honest header, one filter row, waiting band, **You decided** and **Closed automatically** day groups; `state=archive` (archive period with archived rows), `state=empty` (All-time empty state) |
 | `export` | real `ExportDialog` open over a modelled History backdrop: format tabs, archive option, per-format/privacy lines, exact preview count, determinism sentence, Export action; `state=archive` (archive period, archive included), `state=empty` (nothing to export → Export disabled) |
 | `settings` | real `SettingsPage` over the real settings controller and a fake `SettingsTransport`: three consent rows with defaults/current values, the extraction egress statement; `state=unavailable` (deployment configures no extraction model), `state=failed` (first read fails) |
@@ -97,25 +99,25 @@ node scripts/ui-shots/extract-css.mjs       # regenerate host CSS only
 
 Matrix: scenario state families × widths `1440, 1080, 880, 640, 390, 320` ×
 themes `light, dark`, plus RTL light/dark for `queue` and `detail` —
-`page` has five states, `card`, `panel`, `history`, `export` and `settings`
-three each and the other seven one, so (7 + 20) × 6 × 2 + 2 × 6 × 2 =
-**348 PNGs**. The pre-Phase-7 `history` component shot (the read-only
-`ItemDetail`) is named `settled` from Phase 7 on, so that `history` names the
-tab; its rendering is unchanged.
+`page` has eight states (default, grouped, empty and five Review states), `card`
+one, `panel`, `history`, `export` and `settings` three each and the other seven
+one, so (7 + 18) × 6 × 2 + 2 × 6 × 2 = **360 PNGs**. The pre-Phase-7 `history`
+component shot (the read-only `ItemDetail`) is named `settled` from Phase 7 on,
+so that `history` names the tab; its rendering is unchanged.
 
 ### Phase 8 release evidence set
 
 Layered on top of that matrix, and unchanged by it: one representative width per
 release family, captured in both themes at 200 % zoom (`-zoom200`) and in RTL
-(`-rtl`) — 7 families × 2 modes × 2 themes = **28 PNGs**, for **376** in a full
+(`-rtl`) — 7 families × 2 modes × 2 themes = **28 PNGs**, for **388** in a full
 run.
 
 | release family | scenario state | width | why this seat |
 | --- | --- | --- | --- |
 | page triage | `page` (default) | 1440 | shipped flat urgency queue; at 200 % the 720 CSS px viewport is its narrow single-pane layout |
 | page review | `page state=review` | 880 | Review section with the folded sibling group and the automatic-closure notice |
-| card | `card` (default) | 1440 | raise card in its chat column (760 px max), narrowed to 680 px by the zoomed viewport |
-| panel | `panel` (default) | 1440 | the 390 px right-sidebar box inside a 720 CSS px host viewport |
+| card | `card` (default) | 1440 | raise banner in its chat column (760 px max), narrowed to 680 px by the zoomed viewport |
+| panel | `panel` (default) | 1440 | the 390 px right-sidebar box with the current-chat cards, inside a 720 CSS px host viewport |
 | history | `history` (default) | 1080 | History journal and filter row at 540 CSS px |
 | export | `export` (default) | 1440 | export modal over its backdrop in a 720 CSS px viewport |
 | settings | `settings` (default) | 880 | consent rows below the 479 px stacking rule (440 CSS px at 200 %) |
@@ -145,7 +147,6 @@ The page, card, panel and Phase 7 scenarios are also openable by hand:
 `preview.html#scenario=page`, `#scenario=page&state=grouped`,
 `#scenario=page&state=empty`, `#scenario=page&state=review`,
 `#scenario=page&state=review-expanded`, `#scenario=card`,
-`#scenario=card&state=second`, `#scenario=card&state=receipt`,
 `#scenario=panel`, `#scenario=panel&state=empty`,
 `#scenario=panel&state=offline`, `#scenario=history`,
 `#scenario=history&state=archive`, `#scenario=history&state=empty`,
@@ -174,15 +175,16 @@ evidence comes from device-metric emulation, so it is not a URL parameter.
   `state=review-expanded` open the store's `candidates` tab (the Review section)
   and render the real sibling-group projection, `ReviewRow`s and
   `hello.candidateExpiry` notice;
-- the Phase 5 raise card: `RaiseCard` itself, its `CardItem` bodies, the shared
-  `AnswerOptions` radio list, the real `useAnswering` write path and the real
-  Turn→raises read (`raisesOfTurn`/`raisedItemsOf`). The fake Chat target only
+- the Phase 5 raise banner: `RaiseBanner` itself, its shared `PointerLine`, the
+  real Turn→raises read (`raisesOfTurn`/`raisedItemsOf`) and the real card
+  metadata reader (`parseCardMeta`/`raiseRowsOf`). The fake Chat target only
   supplies the Turn's Location keys and the recorded `open_items` tool-result
-  nodes, which is exactly the slice the component declares;
+  node, which is exactly the slice the component declares;
 - the Phase 5 panel: `OpenItemsPanel` itself, a real `createPanelStore` over a
-  fake `InboxTransport`, the real `derivePanelDigest`/`panelControlOf`/
-  `choiceModelOf` rules and the real `PanelRow`/`QueueRow` composition; the
-  History disclosure, the Review hand-off and the footer are the body's own;
+  fake `InboxTransport`, the real `derivePanelView`/`panelControlOf`/
+  `choiceModelOf` rules and the real `PanelCard` composition (its `AnswerForm`,
+  `OutcomeNotice` and `SnoozeMenu` included); the footer is the body's own. It
+  has no Review hand-off or History disclosure;
 - the Phase 7 History tab: `RegisterTab` itself, the real `RegisterRow` and its
   source glyph/word, decision headline, provenance, detector code and
   acknowledgement line; the shipped `splitRegisterItems`/`pageGroups`/`summaryOf`
@@ -206,10 +208,10 @@ evidence comes from device-metric emulation, so it is not a URL parameter.
   settings record is the shipped `SettingsRecord` (`schemaVersion: 1`, CAS
   `version`, three booleans) and the fake transport returns the real
   `SettingsValue` shape;
-- the Phase 5 data shapes: card wire rows are the host `toCardItems` shape
-  recorded in `tool/result.meta` (one `CardMeta` payload per Turn); panel
-  records are built with the components' own deterministic `makeItem` factory
-  and the store's real session filtering;
+- the Phase 5 data shapes: the banner's rows are the host `toCardItems` shape
+  recorded in `tool/result.meta`, in a version-2 `CardMeta` with action `raise`;
+  panel records are built with the components' own deterministic `makeItem`
+  factory and the store's real session filtering;
 - the page snapshot's shape: an `InboxSnapshot` built from the fixture catalogue
   whose sessions, workspaces and counts are derived with the shipped predicates
   (`isNeedsYouRecord`/`isCandidateRecord`), and a `hello` at the shipped
@@ -220,8 +222,8 @@ evidence comes from device-metric emulation, so it is not a URL parameter.
 - component styles: `QUEUE_COMPONENT_STYLES + DETAIL_COMPONENT_STYLES` are
   injected by the entry, exactly as the composition root will inject them;
   `CARD_STYLES` and `PANEL_STYLES` are injected for their scenarios together
-  with the `ROW_STYLES` units those sheets compose with (answer option list,
-  kind mark, delivery label), which the composition root injects as part of
+  with the `ROW_STYLES` units those sheets compose with (kind mark, answer
+  form, detail units), which the composition root injects as part of
   `CLIENT_STYLES`; the Phase 7 scenarios inject the real `REGISTER_STYLES`
   (with `PAGE_STYLES`' shared state/banner/search units and `ROW_STYLES`) and
   `SETTINGS_STYLES` the same way;
@@ -267,15 +269,14 @@ evidence comes from device-metric emulation, so it is not a URL parameter.
   fires it), and R3's local "Why they closed" disclosure is opened by one
   post-mount click on the page's button (the page owns that state and injects no
   seam for it).
-- the page's and panel's clock: both read `Date.now` directly (the page has no
-  injected clock and the panel uses it for relative labels), so those scenarios
-  freeze `Date.now` to `FIXTURE_NOW`; relative labels, wake dates and new-since
-  marks then match the fixture data and never depend on the wall clock. The card
-  gets the same instant through its injected `now`, so its receipt is computed
-  from a fixed epoch; the clock label itself is the browser's local time format
-  of that instant (UTC+offset of the machine running the harness).
+- the page's and panel's clock: the page reads `Date.now` directly and the panel
+  receives its injected clock; both scenarios also freeze `Date.now` to
+  `FIXTURE_NOW`, so relative labels, wake dates and new-since marks match the
+  fixture data and never depend on the wall clock. The clock label itself is the
+  browser's local time format of that instant (UTC+offset of the machine running
+  the harness).
 - page data: `queueFixture()` plus the `candidate`/`authoredApproval`/`awaiting`
-  catalogue records, with repeated dedupe keys dropped so one fingerprint is one
+  catalogue records, with repeated dedupe keys dropped so one dedupe key is one
   row; the real variety of host data is wider. The Review states use their own
   five-record candidate snapshot instead: three suggestions share one Session,
   turn 7 and `regex-gate` detector (so the page's sibling projection folds them
@@ -287,38 +288,36 @@ evidence comes from device-metric emulation, so it is not a URL parameter.
   Load-more seat is not rendered. The `page` scenario still captures only its
   Needs-you and Review sections (its History seam is absent); the separate
   `history` scenario captures the real History tab and its store face.
-- the raise card's conversation seat: the real card sits in `.pv-chat`, a
+- the raise banner's conversation seat: the real banner sits in `.pv-chat`, a
   760 px-max chat column with its own padding and one modelled prose line
-  ("Completed Turn 4 · preview") above the Turn tail; the card's own 4 px
-  tool-row margin is the component's. The fake Chat target is a two-node
+  ("Completed Turn 4 · preview") above the Turn tail; the banner's own 4 px
+  pointer margin is the component's. The fake Chat target is a two-node
   snapshot — `locations.getTurn(turn)` returns this Turn's keys and
   `nodes.get(key)` returns the recorded `open_items` tool-result node — which is
-  exactly the slice `RaiseCard` declares; no live conversation engine is
+  exactly the slice `RaiseBanner` declares; no live conversation engine is
   involved.
-- the raise card's faces and states: the route face (`list` returns the fixture
-  records; `reply`/`delivery`/`dismiss`/`reopen` resolve locally) and the
-  app-scoped answer signal are the composition root's injected seams.
-  `state=second` and `state=receipt` are produced by hydration returning a
-  settled record for the first raised row, not by a simulated click: the card's
-  own "start on the first unsettled row" rule then opens on item 2, and a
-  fully-settled raise collapses to the raise receipt.
+- the banner's data: one completed Turn's chat snapshot with a recorded
+  `open_items` result (`v: 2`, `action: raise`, three rows and total 3). There
+  is no route face, answer signal or write seam in this scenario: the banner is
+  a pointer only, with no alternative state beyond its single line.
 - the panel's host box: `.pv-panelhost` is a 390 px-wide box (capped by the
   viewport), 1000 px tall (1060 px below 640 px viewport), modelling the right
   sidebar's clipped seat; the
   body's own `height: 100%` + internal-scroll contract is unchanged, so the
   header and footer stay pinned and a long list would scroll. The fake
-  `InboxTransport` returns the scripted rows for `list`/`register` and one fixed
-  `hello`; nothing polls (`pollMs: 0`), the tab seat is static, and
-  `openInbox`/`reveal`/`handoff` are no-ops that report success.
+  `InboxTransport` returns the scripted rows for its session-scoped `list` read;
+  its `register` and `hello` faces exist but the panel never calls them. Nothing
+  polls (`pollMs: 0`), the tab seat is static, `openInbox` is a no-op,
+  `handoff` reports revealed, and the new-chat seam is available and opens
+  nothing.
 - the panel's offline state: `state=offline` is a first read that fails with a
   carrier fault on a cold panel (no loaded rows), so the body is the state
   panel. The other offline shape — stale rows kept with an offline notice after
   a failed refresh — is the panel's own tested path but is not captured here.
-- panel data: the session's rows are curated (three needs-you rows, one waiting
-  row, two candidates and a four-row register page); the candidates are counted
-  for the Review hand-off and never render as rows, by the component's own rule.
-  Only the collapsed History disclosure is captured; its expanded rows are one
-  click away in the preview page.
+- panel data: the session's rows are curated (three Needs-you cards and one
+  answered-awaiting row): two cards are tool-raised with answer forms and the
+  third is a harness-owned question rendered as a hand-off card. The panel has
+  no candidate, Review or History rows to count or disclose.
 - the History tab's store: `RegisterTab` is rendered over a hand-built
   `RegisterStore` whose initial state is the captured variant and whose actions
   only publish the next local state (the real tab's effects subscribe and its
@@ -380,8 +379,8 @@ evidence comes from device-metric emulation, so it is not a URL parameter.
   direction, not localized RTL copy. The host GUI sets no direction attribute in
   its bundles yet, so this is a forward-looking layout check of the real
   components, not a replica of a shipped RTL locale. English sentence punctuation (".Choose …"),
-  number-first templates read in the wrong order ("1 of 3" shows as "of 3 1",
-  "3 items raised" as "items raised 3") and `dir="auto"` record text (which
+  number-first templates read in the wrong order ("3 items raised" shows as
+  "items raised 3") and `dir="auto"` record text (which
   stays LTR because the content is English) are bidi artifacts of that
   combination, not layout defects to fix in application code. RTL is captured
   for `queue` and `detail` at every matrix width (toggled on the loaded page, so

@@ -2,6 +2,12 @@
 
 **Date:** 2026-11-16 · **Context(s):** Surfaces
 
+> **Status (2026-12-29):** The live-answer half of this decision is superseded by
+> [ADR 003](003-pointer-banner-and-panel-cards.md). The Turn-tail seat is now a one-line raise
+> banner, the tool row remains the durable pointer, and the current-chat right panel is the
+> in-session answer surface. This record is kept for the reasoning that placed the entry at the
+> Turn tail.
+
 ## Context
 
 Phase 5 moves the in-session answer moment to where the decision is fresh. The first design put the

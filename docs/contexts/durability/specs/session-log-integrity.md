@@ -47,8 +47,8 @@ adds precise local senses where the constraint needs them.
   source identifies the plugin. The sanctioned way to put something into a conversation.
 - **Notice source kind** — the plugin-owned value in a message's source that labels the entry as a
   notice and carries the item id and the delivery id. It is a source value, not an event type.
-- **Tool-result card payload** — the data the plugin supplies on its own tool result so the
-  in-session card can render the raised item. The harness writes the tool-result event itself.
+- **Tool-result pointer payload** — the data the plugin supplies on its own tool result so the
+  in-session pointer can count the raised items. The harness writes the tool-result event itself.
 - **Per-session durable annotation** — a plugin-owned record written into a session's log so a
   reader of that session sees it. Not permitted by this design.
 - **Boundary guard** — a test or build check that fails when a forbidden construct (a session write,
@@ -73,9 +73,9 @@ adds precise local senses where the constraint needs them.
   source kind, carrying the item id and delivery id in the source and the user's words in the text.
   The user's own source kind is never reused, and the plugin never grants a permission retroactively
   by writing a message.
-- **Card data rides the harness's event.** The in-session card's payload is supplied as part of the
-  plugin's own tool result; the harness persists the tool-result event it already owns. The plugin
-  adds data, not an event type.
+- **Pointer data rides the harness's event.** The in-session pointer's payload is supplied as part
+  of the plugin's own tool result; the harness persists the tool-result event it already owns. The
+  plugin adds data, not an event type. The panel and the page read the live record instead.
 - **Audit stays in the register.** Bounded audit history, delivery attempts and resolutions live in
   the store; they are queryable, exportable and deletable under the register's own rules.
 - **The constraint is enforced mechanically.** A production source tree containing a forbidden
@@ -197,7 +197,7 @@ Then  the reply lands as an ordinary message whose source is the plugin's notice
 ```
 Given the plugin raises an item inside a session
 When  its tool result is committed
-Then  the in-session card renders from data the plugin supplied on the harness's own tool-result
+Then  the in-session pointer renders from data the plugin supplied on the harness's own tool-result
       event, and no plugin-authored session event exists in the log
 ```
 
@@ -271,9 +271,10 @@ Then  no plugin code changes are needed, because the plugin declares no event ty
   source kind in the source, the item and delivery ids in the source. Attribution honesty is part of
   the contract — the entry must never look like a message the user typed, and the user's own source
   kind is never reused.
-- **The in-session card is data on the harness's event.** The plugin supplies the card payload on its
-  own tool result; the harness writes and restores that event. The plugin therefore has an in-session
-  surface without owning an event type.
+- **The in-session pointer is data on the harness's event.** The plugin supplies the pointer payload
+  on its own tool result; the harness writes and restores that event. The plugin therefore has an
+  in-session pointer without owning an event type; the panel's live records are register reads, not
+  log data.
 - **The constraint is enforced twice.** A boundary test scans the production source tree, and the
   build scans the produced bundles. Both are part of this spec's definition of done; either failing
   is a release-blocking defect, not a warning.
@@ -297,8 +298,9 @@ Then  no plugin code changes are needed, because the plugin declares no event ty
   designed. The seam: the delivery path already records its own evidence in the register and, for a
   delivered reply, in the message source.
 - **A visible in-session "open items" indicator owned by the plugin.** The designed in-session
-  surfaces are the tool-row card and the per-session panel, both of which need no log write. A future
-  indicator that a plugin must add to the log would have to satisfy the annotation conditions above.
+  surfaces are the Turn-tail raise banner, the tool-row pointer, the session-header action and the
+  current-chat panel, all of which need no log write. A future indicator that a plugin must add to
+  the log would have to satisfy the annotation conditions above.
 
 ## Testing Strategy
 

@@ -496,8 +496,9 @@ Then  100 rows are listed with no duplicated item ids and in the same global ord
   hint row are part of the current subset.
 - **A live delta or staleness channel** — freshness is pull-based; the snapshot's revision lets a
   future channel change the trigger without changing what the page renders.
-- **Per-session doorway surfaces and a workspace context-menu entry** — the page and panel are
-  reachable without them; the doorways are a harness-seat decision recorded in
+- **A session-row pip, a truthful per-session count and a workspace context-menu entry** — the
+  page and panel are reachable through the navigation row, the session-header action and the
+  panel tab; these remaining doorways are harness-seat decisions recorded in
   [../CONTEXT.md](../CONTEXT.md).
 - **Row density and other presentation refinements** — the read model already carries what a denser
   row needs.
@@ -527,7 +528,7 @@ Then  100 rows are listed with no duplicated item ids and in the same global ord
   to Attention Register and Durability & Integrity.
 - The History section and its export:
   [resolved-register-and-export.md](resolved-register-and-export.md).
-- The in-session card and panel: [in-session-surfaces.md](in-session-surfaces.md).
+- The in-session pointer seats and current-chat panel: [in-session-surfaces.md](in-session-surfaces.md).
 - Delivery tracks, the answer matrix and the claims they permit: published by Answering & Delivery;
   the page renders outcomes, it does not decide them.
 - The settings section's permission semantics (Model Contract & Consent); the page is not a

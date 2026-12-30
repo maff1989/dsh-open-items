@@ -1,3 +1,37 @@
+## [Unreleased]
+
+### In-session pointer seats and the current-chat panel
+
+- **Turn-tail raise banner.** The completed Turn's tail now shows one line — the raised count and
+  **Review** — instead of an answer card. It reads only that Turn's `raise` results and carries no
+  item rows, pager, options, receipt or answer controls.
+- **Tool-row pointer.** The `open_items` tool row is the same counted pointer for a raise and a quiet
+  summary for any other result. `list`, `resolve` and `dismiss` results never render item rows or a
+  raise count. The older card payload still parses, scoped to its session and call.
+- **Current-chat panel.** The right-panel tab now shows this chat's Needs-you cards with their
+  title, detail, quote and answer controls, plus one compact Waiting-on-the-agent line. Harness-owned
+  asks are hand-off cards. The panel has no Review, History, global counts, register read or hello
+  probe; the page keeps the cross-session triage, Review and History.
+- **Session-header entry.** An always-present icon-only **Open items** action opens the current
+  chat's panel (or the session-scoped page when the right sidebar is unavailable). There is no guide
+  entry and no auto-open.
+- **Card actions.** Cards carry Answer/send, Dismiss, Snooze, Open in Open items and Open in new
+  chat. Open in new chat starts a new chat in the item's workspace with an unsent draft quoting the
+  item; nothing is sent and the original item stays in its chat.
+- **Shared answer path and wake consent.** The page and the panel use one answer plan and settle
+  controller. An idle or cold send asks for explicit wake confirmation, and the Host now refuses an
+  unconfirmed explicit send with `confirmation-required` before any write; the surface repeats the
+  wake step with the same delivery id. The approval confirmation dialog is the explicit wake consent
+  for an approval decision. The page no longer offers a post-record "Send & resume now" action.
+- **Record honesty.** A pure record appends no delivery attempt: the item is awaiting with its
+  answered resolution and a pending acknowledgement, is not eligible for next-turn acknowledgement,
+  and resolves through its 24-hour window. An answer the model recorded from the session is
+  acknowledgement-eligible. A reply's delivery record is absent for a pure record.
+- **Docs.** A new surfaces ADR records the pointer, panel and answer decision and supersedes the
+  live-answer half of the earlier Turn-tail raise-seat ADR. The intent specs, architecture,
+  vocabulary, operator docs and manual accessibility checklist describe the pointer seats, the
+  current-chat panel and the record/acknowledgement rules.
+
 ## [0.1.0-rc.3] — 2026-11-16
 
 **UX-remediation release.** Phases 0–8 of the UX remediation plan ship here (triage page, in-session

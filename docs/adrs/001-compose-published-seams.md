@@ -47,7 +47,8 @@ build a smaller in-product behaviour — we never patch or replace the harness.
 - Every optional seam must be feature-detected, and its absence must degrade visibly rather
   than fabricate state.
 - Surface composition is constrained to additive slots; where no slot exists, the capability is
-  deferred (workspace entry points, session pip, header chip).
+  deferred (workspace entry points, session pip). The session-header entry was added later through
+  the public header-actions slot; the session-row pip remains deferred.
 - The plugin's contract with the harness is version-sensitive: it declares the runtime it
   targets, tolerates client/host skew, and reports incompatibility honestly instead of pretending.
 - A future capability that truly needs a private seam is a product decision to lobby upstream,

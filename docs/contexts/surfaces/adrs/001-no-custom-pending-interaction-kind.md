@@ -75,3 +75,10 @@ cannot truthfully drive, rather than break Escape-to-stop or lie about the sessi
   the answer signal so a settled record never offers a second control. A harness-owned ask is still
   answered only at its native card; the plugin's surfaces hand off to it. The raise seat is decided
   in [ADR 002](002-turn-tail-raise-seat.md).
+- **Update (2026-12-29):** the public `conversation.session.header.actions` slot now carries the
+  session-header entry to the current-chat panel ([ADR 003](003-pointer-banner-and-panel-cards.md));
+  the earlier statement that a session-header doorway has no seat no longer holds for that entry. A
+  session-row pip and a truthful per-session indicator remain undecided. The in-session card at the
+  tool row is now the pointer-only tool-row pointer, and the raise-card sentence in the
+  clarification is read as the pointer seats and the current-chat panel; the decision above is
+  unchanged.

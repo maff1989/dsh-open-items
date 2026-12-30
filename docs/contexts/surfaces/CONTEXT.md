@@ -8,7 +8,7 @@ Surfaces answers the question the user actually asks: *where do I meet the regis
 must that place never lie about?* The work happens in conversations, but a conversation scrolls,
 is one of many, and is a poor place to hold decisions that outlive it. This context owns the
 places where those decisions are made visible and can be acted on — the Open Items page, the
-card raised inside a conversation, the per-session panel, and the settings section — and the
+pointer seats and current-chat panel inside a conversation, and the settings section — and the
 standard of honesty they are held to: what a surface may claim, when it must say "I cannot
 tell", and why an empty list is a statement that must be explained rather than a blank.
 
@@ -39,11 +39,12 @@ session/turn/workspace facts are its shared kernel.
 ## What this context owns
 
 - **The surface set and where each one lives:** the page in the main content area, the navigation
-  row and its new-item dot, the in-session card at the tool row, the per-session right-panel tab,
-  the settings section, and the export dialog.
+  row and its new-item dot, the Turn-tail raise banner and tool-row pointer, the session-header
+  action, the current-chat right-panel tab, the settings section, and the export dialog.
 - **Surface vocabulary:** *surface, inbox, page, nav row, dot, section, grouping, lens, facet,
-  row, detail pane, in-flight band, card, panel, settings section, freshness, revision, degrade
-  truthfully, export* (meanings in [UBIQUITOUS_LANGUAGE.md](../../UBIQUITOUS_LANGUAGE.md)).
+  row, detail pane, in-flight band, raise banner, panel card, panel, settings section, freshness,
+  revision, degrade truthfully, export* (meanings in
+  [UBIQUITOUS_LANGUAGE.md](../../UBIQUITOUS_LANGUAGE.md)).
 - **The interaction contract of each surface:** what selecting does versus opening; what a click
   sends; which control is the single answer control on a screen; which decisions are one click
   and which require explicit confirmation; where a handoff leaves one surface for another.
@@ -126,12 +127,12 @@ session/turn/workspace facts are its shared kernel.
    one place that can answer it, and that place owns the live request. A surface may point at it,
    reveal it or hand off to it — never duplicate its control, and never publish a custom
    pending-interaction kind. *(2026-11-16 clarification)* A **plugin-owned record** is not a live
-   harness request: it may be answerable from the in-session raise card, the panel and the page,
-   provided there is one canonical write path and the surfaces share the answer signal, so a settled
-   record never offers a second control. The raise card's seat is
-   [ADR 002](adrs/002-turn-tail-raise-seat.md); the ownership rule above stays exactly as written for
-   a harness-owned ask. *Why:* two controls over one request is a race, and a duplicated grant is a
-   lie about ownership.
+   harness request: it may be answerable from the current-chat panel and the page, provided there
+   is one canonical write path and the surfaces share the answer signal, so a settled record never
+   offers a second control. The transcript pointer seats never answer. The panel's seat is
+   [ADR 003](adrs/003-pointer-banner-and-panel-cards.md); the ownership rule above stays exactly as
+   written for a harness-owned ask. *Why:* two controls over one request is a race, and a duplicated
+   grant is a lie about ownership.
 8. **A surface never invents domain meaning.** It does not decide that a candidate is an item, that
    a resolved record is open again, that an acknowledgement is a failure, or that a missing session
    title means the session was deleted. *Why:* rendering is the last place a rule can be silently
@@ -156,11 +157,15 @@ session/turn/workspace facts are its shared kernel.
   actions that would be false, and offers a retry. It never fabricates records or counts.
 - **Reply contract** (Answering & Delivery → Surfaces). The reply payload vocabulary, the reply
   descriptor a row needs to be answerable, the click plan (settle/send plus wake cost), the outcome
-  vocabulary and the failure codes. The click plan states the wake cost on **every** path that
-  would resume a cold session — including the settle of a continued ask — and that resume always
-  requires the user's explicit confirmation; a surface may not suppress the wake line because the
-  path is a settle. *If missing* — no delivery layer, no live carrier, no capability — the controls
-  are disabled **with the reason stated on the surface**, never silently inert and never optimistic.
+  vocabulary, the failure codes and the `confirmation-required` refusal. The click plan states the
+  wake cost on **every** path that would resume a cold session — including the settle of a
+  continued ask — and that resume always requires the user's explicit confirmation; a surface may
+  not suppress the wake line because the path is a settle. An unconfirmed explicit send that wakes
+  an idle or cold session is refused before any write, and the surface repeats its wake step with
+  the same delivery id. The approval confirmation dialog is the explicit wake consent for an
+  approval decision. *If missing* — no delivery layer, no live carrier, no capability — the
+  controls are disabled **with the reason stated on the surface**, never silently inert and never
+  optimistic.
 - **Settings contract** (Model Contract & Consent → Surfaces). One versioned record, compare-and-set
   writes, defaults served without a row, a lost race returned as a value. *If missing:* a load
   failure with Retry; a write failure leaves the controls showing the last saved values.
@@ -190,9 +195,11 @@ session/turn/workspace facts are its shared kernel.
 - **Freshness signals.** The reads a surface performs: after its own writes, on focus and
   visibility return, on carrier reset, and on a slow poll while visible. *Guarantee:* no read loop
   while hidden or offline-thrashing; a hidden surface costs nothing.
-- **Navigation handoffs.** "Open session", "View all in Open items", "Open in Open items" and the
-  session-scoped handoffs. *Guarantee:* a handoff lands on a surface that can contain the target —
-  the correct section and item, or the correct session scope — never a detail with nothing to show.
+- **Navigation handoffs.** "Open session", "View all in Open items", "Open in Open items", "Open
+  in new chat" and the session-scoped handoffs. *Guarantee:* a handoff lands on a surface that can
+  contain the target — the correct section and item, or the correct session scope — never a detail
+  with nothing to show. An "Open in new chat" handoff carries an unsent draft in the item's
+  workspace and never sends.
 
 ## Key concepts
 
@@ -200,8 +207,9 @@ Canonical definitions are in [UBIQUITOUS_LANGUAGE.md](../../UBIQUITOUS_LANGUAGE.
 read for the *surface* senses of them.
 
 - **[Surface](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — one place the user meets the
-  register. Page, card, panel and settings section are four surfaces; they share a read model, not
-  a component tree.
+  register. Page, in-session pointer seats, current-chat panel and settings section are four
+  surfaces; the session-header action is an entry into the panel. They share a read model, not a
+  component tree.
 - **[Page](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — the cross-session view; the only
   surface that shows items from more than one session at once.
 - **[Nav row and dot](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — the page's entry point;
@@ -218,14 +226,14 @@ read for the *surface* senses of them.
 - **[In-flight band](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — the top region of
   History for replies that left the user with no terminal acknowledgement; period-independent,
   because a waiting answer is always relevant. Its user-facing label is *Waiting on the agent*.
-- **[Card](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — the two in-session seats for one
-  raise: the turn-tail raise card (live) and the tool-row card (durable replay/pointer, live
-  fallback only where the host has no turn-tail seat). Raised from a durable snapshot and hydrated
-  to the live record; the snapshot is not truth, the record is.
-- **[Panel](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — the per-session right-panel
-  digest: this-chat and cross-session totals, Needs-you and Waiting-on-the-agent bands, a Review
-  hand-off, a collapsed History-here disclosure and the page doorway. Its session scope is
-  structural: it is handed one session and can render no other.
+- **[Raise banner and pointer](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — the two
+  in-session pointer seats for one raise: the Turn-tail banner (one counted line plus Review) and
+  the tool-row pointer (the same pointer for a raise, a quiet summary otherwise). They never
+  render item rows, a pager or an answer control; the durable record is the truth.
+- **[Panel](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — the current-chat right-panel
+  surface: this chat's Needs-you cards with their context and answer controls, plus one compact
+  Waiting-on-the-agent line. It has no Review, History or global counts; the page owns those. Its
+  session scope is structural: it is handed one session and can render no other.
 - **[Settings section](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** — Settings → Open items capture:
   edits permission immediately; does not implement the permissioned behaviour.
 - **[Freshness](../../UBIQUITOUS_LANGUAGE.md#6-surface-vocabulary)** and
@@ -252,10 +260,13 @@ read for the *surface* senses of them.
   Needs you. The flat
   urgency-first default and the one filter band are the triage decisions recorded in
   [specs/inbox-page.md](specs/inbox-page.md).
-- **The card is a view and the panel is a digest** — the raise card owns the in-conversation answer
-  moment, the tool row is its replay, and the panel states this chat's counts, bands, Review
-  hand-off and History-here disclosure with no filter row; neither surface competes with the other
-  or with the harness-owned question and approval cards:
+- **Pointer seats and the current-chat panel are the in-session surfaces (2026-12-29)** — the
+  Turn-tail raise banner and the tool-row pointer are one-line pointers only; the current-chat
+  panel renders this chat's Needs-you cards, its waiting count and the harness-owned asks as
+  hand-off cards. The page owns cross-session triage, Review and History. The
+  session-header action is the always-present entry, with no guide entry and no auto-open.
+  The panel and the page share one answer plan, wake confirmation and claim wording. The pointer
+  seats never answer. See [ADR 003](adrs/003-pointer-banner-and-panel-cards.md) and
   [specs/in-session-surfaces.md](specs/in-session-surfaces.md).
 - **The register is a journal and the export is its deterministic shadow** — read-only history,
   in-flight first, acknowledgement stated per row, a versioned file layout:
@@ -271,11 +282,13 @@ read for the *surface* senses of them.
 Decisions this context deliberately has not made, each with the seam that keeps it open. The
 per-spec lists hold the detail; these are the cross-surface ones.
 
-- **Per-session doorway surfaces** — a session-row pip and a session-header chip were designed as
-  doorways into the session-scoped view. No additive seat with a truthful signal exists, and the
-  pending-interaction path is deliberately closed (ADR 001). *Seam:* the panel is reachable from its
-  tab strip and the page from the navigation row; if the harness publishes a session-row trailing
-  seat, the doorway is decided then. See [specs/in-session-surfaces.md](specs/in-session-surfaces.md).
+- **Per-session doorway surfaces** — a session-row pip and a truthful per-session count were
+  designed as doorways into the session-scoped view. The session-header entry now exists through
+  the public header-actions slot, with no count; a session-row pip still has no additive seat with
+  a truthful signal, and the pending-interaction path is deliberately closed (ADR 001). *Seam:* the
+  panel is reachable from its tab strip, the header action and the page from the navigation row;
+  if the harness publishes a session-row trailing seat, the doorway is decided then. See
+  [specs/in-session-surfaces.md](specs/in-session-surfaces.md).
 - **Workspace entry points** — a workspace context-menu entry ("Open in Open Items") and a
   workspace-row badge. The workspace lens and facet are the supported way in. *Seam:* the lens
   already accepts a workspace scope; adding an entry point is a doorway change, not a data change.
@@ -288,15 +301,15 @@ per-spec lists hold the detail; these are the cross-surface ones.
 - **The rest of the keyboard map** — option keys, open-session and focus-filter remain deferred; the
   shortcut sheet and the hint row are part of the current subset. *Seam:* the fixed
   application-key registration is one seam; adding a binding does not change behaviour.
-- **Card and evidence presentation refinements** — card density variants, evidence reveal and
-  scroll-to-transcript. *Seam:* the card payload is versioned and the panel already reveals through
-  the session view; presentation can change without changing a record.
+- **Card and evidence presentation refinements** — panel-card density variants, evidence reveal and
+  scroll-to-transcript. *Seam:* the card metadata is versioned, and the panel hands a harness-owned
+  ask to its native card or the page; presentation can change without changing a record.
 
 ## Reading
 
 - [specs/inbox-page.md](specs/inbox-page.md) — the cross-session page and what a reader can do there.
-- [specs/in-session-surfaces.md](specs/in-session-surfaces.md) — the card and the panel, and the races
-  between a model's resolution and a user's reply.
+- [specs/in-session-surfaces.md](specs/in-session-surfaces.md) — the pointer seats, the current-chat
+  panel, and the races between a model's resolution and a user's reply.
 - [specs/resolved-register-and-export.md](specs/resolved-register-and-export.md) — History, the
   read-only journal, and the deterministic export.
 - [specs/settings-section.md](specs/settings-section.md) — Settings → Open items capture: three consent
@@ -304,11 +317,14 @@ per-spec lists hold the detail; these are the cross-surface ones.
   [Consent and egress](../model-contract/specs/consent-and-egress.md).
 - [ADR 001](adrs/001-no-custom-pending-interaction-kind.md) — why the plugin does not extend the
   pending-interaction vocabulary.
+- [ADR 002](adrs/002-turn-tail-raise-seat.md) — the Turn-tail seat and tool-row replay, whose
+  live-answer half was superseded by [ADR 003](adrs/003-pointer-banner-and-panel-cards.md).
 - The screen-level record is these specs and the code that renders them.
   [client-foundation.md](../../client-foundation.md) is the browser-half mechanics and
   [a11y.md](../../a11y.md) the verification context; this context is the intent.
-- Read first in the glossary: *surface, inbox, page, nav row/dot, section, grouping/lens/facet, row,
-  detail pane, in-flight band, card, panel, settings section, freshness, revision, degrade
-  truthfully, export, Needs you, global counts, zero-item state, honest failure*.
+- Read first in the glossary: *surface, inbox, page, nav row/dot, session header, section,
+  grouping/lens/facet, row, detail pane, in-flight band, raise banner, panel card, panel, settings
+  section, freshness, revision, degrade truthfully, export, Needs you, global counts, zero-item
+  state, honest failure*.
 - The sibling context that supplies most of this context's data is
   [Attention Register](../attention-register/CONTEXT.md).
