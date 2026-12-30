@@ -5,13 +5,11 @@
 import { describe, expect, it } from 'vitest'
 
 import { LIMITS } from '../../../src/shared/protocol'
-import { cardEn } from '../../../src/client/ui/card/card-locales'
 import {
   parseCardMeta,
   raiseRowsOf,
   recordedErrorText,
   recordedSummary,
-  CARD_KIND_LABEL,
   type CardItemView,
 } from '../../../src/client/ui/card/meta'
 
@@ -234,13 +232,5 @@ describe('recorded fallback material', () => {
     expect(recordedErrorText({ isError: true, error: { reason: '  the store refused  ' } })).toBe('the store refused')
     expect(recordedErrorText({ isError: true, content: [{ type: 'text', text: 'fallback text' }] })).toBe('fallback text')
     expect(recordedErrorText({ isError: true })).toBeUndefined()
-  })
-})
-
-describe('card copy coverage', () => {
-  it('labels every known kind and the unknown bucket', () => {
-    const keys = Object.values(CARD_KIND_LABEL)
-    for (const key of keys) expect(cardEn[key]).toBeTruthy()
-    expect(new Set(keys).size).toBe(keys.length)
   })
 })

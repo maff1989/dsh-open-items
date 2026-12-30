@@ -18,7 +18,6 @@ import type {
   OpenItemsToolAction,
   ReplyDescriptor,
 } from '../../../shared/schema'
-import type { OpenItemsCardKey } from './card-locales'
 import type { OpenItemsToolBlock } from './slot-contracts'
 
 /** Reply control names the inbox contract defines (mirrored from schema.ts). */
@@ -44,18 +43,6 @@ const KINDS: readonly OpenItemKind[] = [
 
 /** Every item lifecycle state, in schema order. */
 const STATES: readonly OpenItemState[] = ['open', 'snoozed', 'awaiting', 'stale', 'archived', 'resolved']
-
-/** Kind label key per known kind (the card owns its own copy namespace). */
-export const CARD_KIND_LABEL: Record<OpenItemKind, OpenItemsCardKey> = {
-  decision: 'card.kind.decision',
-  approval: 'card.kind.approval',
-  question: 'card.kind.question',
-  'plan-review': 'card.kind.plan-review',
-  blocker: 'card.kind.blocker',
-  risk: 'card.kind.risk',
-  'follow-up': 'card.kind.follow-up',
-  task: 'card.kind.task',
-}
 
 /** One normalized item row of the card. */
 export interface CardItemView {
@@ -283,14 +270,5 @@ export function recordedSummary(block: OpenItemsToolBlock, max = 180): string | 
 export function recordedErrorText(block: OpenItemsToolBlock): string | undefined {
   const reason = textOf(block.error?.reason)
   if (reason !== undefined) return preview(reason, 200)
-  return recordedSummary(block)
-}
-
-/**
- * Display text of one recorded content block (fallback body).
- * @param block - recorded result material.
- * @returns the first text block, uncollapsed and bounded.
- */
-export function recordedText(block: OpenItemsToolBlock): string | undefined {
   return recordedSummary(block)
 }

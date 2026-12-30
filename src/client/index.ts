@@ -7,10 +7,10 @@
  * in the layout's `main` seat, its row/badge in `sidebar.panellist`, and the
  * session-scoped right-panel tab (`./ui/panel/register`).
  *
- * Also registered: the in-session card on the `open_items` tool row (M3) and the
- * per-session right panel (M3). Still deliberately absent: the workspace
- * context-menu entry, the session pip/header chip, and a live delta channel for
- * the panel (projection-key delivery is V1.1).
+ * Also registered: the one-line raise banner at the completed Turn's tail, the
+ * `open_items` tool-row pointer, the session-header action, and the per-session
+ * right panel. Still deliberately absent: the workspace context-menu entry and
+ * a live delta channel for the panel (projection-key delivery is V1.1).
  *
  * @module dsh-open-items/client
  */
@@ -38,6 +38,8 @@ import { DETAIL_COMPONENT_STYLES, QUEUE_COMPONENT_STYLES } from './ui/components
 import { LOCALE_NAMESPACE, en, zh } from './locales'
 import { registerAnswerToastHost } from './ui/answer/register'
 import { registerOpenItemsCard } from './ui/card/register'
+import { registerOpenItemsHeader } from './ui/header/register'
+import { createPanelOpener, type SidebarRightOpener } from './ui/header/opener'
 import { InboxNavIcon } from './ui/nav-icon'
 import { type ItemWriteResult, type SnoozeOptions } from './ui/page-contract'
 import { PAGE_V2_STYLES } from './ui/page-v2-styles'
@@ -45,7 +47,6 @@ import { QueuePageV2 } from './ui/page-v2'
 import { inboxTabFor, type OpenInboxOptions } from './ui/handoff'
 import { PLUGIN_VERSION } from './version'
 import { registerOpenItemsPanel } from './ui/panel/register'
-import { revealToolRow } from './ui/panel/reveal'
 import { registerSettingsSurface } from './ui/settings/register'
 import { answerNotices } from './ui/answer/notices'
 import type { InboxQuery, OpenItemRecord } from '../shared/schema'
@@ -94,15 +95,11 @@ interface WorkspaceNavigationLike {
   openSession?: (sessionId: string) => void
 }
 
-/** Session-catalogue slice the card reads to recognise a subagent Session. */
+/** Session-catalogue slice the page reads to label a Session. */
 interface SessionCatalogueLike {
   readonly list?: {
     getSnapshot?: () => {
-      readonly byId?: Readonly<Record<string, {
-        readonly origin?: string
-        readonly parentId?: string
-        readonly title?: string
-      }>>
+      readonly byId?: Readonly<Record<string, { readonly title?: string }>>
     }
   }
 }
@@ -324,15 +321,6 @@ export function apply(ctx: Context): void {
     const row = sessionCatalogue()?.list?.getSnapshot?.().byId?.[sessionId]
     return typeof row?.title === 'string' && row.title.trim() !== '' ? row.title.trim() : undefined
   }
-  /**
-   * Whether one Session is a subagent Session (the card hides answer controls).
-   * @param sessionId - Session the card belongs to.
-   * @returns true for a subagent-origin or child Session.
-   */
-  const sessionIsSubagent = (sessionId: string): boolean => {
-    const row = sessionCatalogue()?.list?.getSnapshot?.().byId?.[sessionId]
-    return row?.origin === 'subagent' || row?.parentId !== undefined
-  }
 
   // The panel's only way out to the cross-session view: select the item in the
   // page detail (when one is named) and show the page. The page keeps the
@@ -355,6 +343,21 @@ export function apply(ctx: Context): void {
     }
     ctx.get('layout')?.selectPanel(PANEL_ID)
   }
+
+  // One pointer opener for the inline banner, the tool row and the session
+  // header. It opens the current chat's panel at the item when the right
+  // sidebar exists; otherwise it opens the session-scoped page. The sidebar is
+  // resolved per click, never at apply, so a profile without it still activates.
+  const openPanel = createPanelOpener({
+    sidebarRight: () => (ctx as unknown as { get(name: string): unknown }).get('sidebarRight') as
+      | SidebarRightOpener
+      | undefined,
+    openInbox,
+    tabOf: (itemId) => {
+      const known = inbox.getSnapshot().snapshot?.items.find(item => item.id === itemId)
+      return known === undefined ? undefined : inboxTabFor(known)
+    },
+  })
 
   /**
    * Dismiss one item. A refusal rejects so the page can keep the row; success
@@ -456,55 +459,12 @@ export function apply(ctx: Context): void {
     inject: () => ({ hooks: { snap: inbox.source } }),
   }, InboxNavIcon)), 'open-items: nav row')
 
-  // In-session card (M3): answers a raised item at its `open_items` tool row.
-  // Subagent detection reads the Session catalogue structurally (the controller
-  // package is a dev peer this bundle needs no runtime import for), resolved on
-  // every call so a service mounted after this row is still seen.
-  registerOpenItemsCard(ctx, {
-    transport,
-    answerSignal,
-    // The card wants the bare item id; resolve the section from the app-scoped
-    // snapshot so a settled receipt lands on Resolved instead of a blank
-    // Needs-you detail. An item this client has never loaded is presumed
-    // settled (the card is rendering its receipt).
-    openInbox: (itemId?: string) => {
-      if (itemId === undefined) {
-        openInbox()
-        return
-      }
-      const known = inbox.getSnapshot().snapshot?.items.find(item => item.id === itemId)
-      openInbox({ itemId, tab: known === undefined ? 'resolved' : inboxTabFor(known) })
-    },
-    now: () => Date.now(),
-    sessionIsSubagent,
-    // The raise card's harness-ask pointer: reveal the native card when this
-    // composition can, and report whether it did so the pointer can fall back
-    // to the page instead of pretending it revealed something. A question's
-    // answer panel lives in the composer, so that seam is tried first; every
-    // other ask's control is in its transcript row, which is what is scrolled
-    // to and flashed.
-    revealHarnessAsk: (sessionId, ask) => {
-      const callId = ask.callId
-      if (callId === undefined || callId === '') return false
-      if (ask.kind === 'question') {
-        const panels = (ctx as unknown as {
-          get(name: string): unknown
-        }).get('userQuestionPanels') as
-          | { reveal?: (session: string, call: string) => boolean }
-          | undefined
-        try {
-          if (panels?.reveal?.(sessionId, callId) === true) return true
-        } catch {
-          // A broken seam falls through to the transcript reveal below.
-        }
-      }
-      try {
-        return revealToolRow(sessionId, callId) === 'revealed'
-      } catch {
-        return false
-      }
-    },
-  })
+  // Inline pointer seats: the raise banner at a completed Turn's tail and the
+  // open_items tool row. Both open the panel/page; neither owns live state.
+  registerOpenItemsCard(ctx, { openPanel })
+
+  // Session-header entry: always present, icon-only, opens the panel on click.
+  registerOpenItemsHeader(ctx, { openPanel })
 
   // App-surviving answer feedback (S-04): one Toast host in the root overlay
   // seat, so a transient success/failure survives leaving the page.

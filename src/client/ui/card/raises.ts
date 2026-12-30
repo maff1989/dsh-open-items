@@ -2,11 +2,11 @@
  * Which `open_items` results belong to one completed Turn, read from the live
  * Chat target rather than guessed from sequence numbers.
  *
- * The turn-tail seat hands the card the owning Turn (`TurnLocation`) and the
+ * The turn-tail seat hands the banner the owning Turn (`TurnLocation`) and the
  * Turn's closing sequence. Turn membership itself is owned by the Conversation
  * engine and exposed by the Chat snapshot's Location index
  * (`locations.getTurn(turn)`), which is the same index the host uses for every
- * Turn-scoped projection. The card therefore:
+ * Turn-scoped projection. The banner therefore:
  *
  * 1. asks the Location index for this Turn's Chat Node keys (never another
  *    Turn's, and never a neighbouring Turn's rows);
@@ -31,7 +31,7 @@ import type { CardItemView } from './meta'
 import { parseCardMeta, raiseRowsOf } from './meta'
 import { OPEN_ITEMS_TOOL_NAME } from './slot-contracts'
 
-/** Structural slice of the host's `TurnLocation` the raise card reads. */
+/** Structural slice of the host's `TurnLocation` the raise banner reads. */
 export interface RaiseTurnLike {
   /** Owning Turn number (the host's `TurnLocation.turn`). */
   readonly turn: number
@@ -47,7 +47,7 @@ export interface RaiseChatNodeLike {
   readonly data?: unknown
 }
 
-/** Structural slice of the Chat snapshot the raise card reads. */
+/** Structural slice of the Chat snapshot the raise banner reads. */
 export interface RaiseChatSnapshotLike {
   /** Engine-owned Turn membership index. */
   readonly locations?: {
@@ -75,7 +75,7 @@ export interface RaisedItems {
   readonly items: readonly CardItemView[]
   /** Items plus rows the tool reported but could not print. */
   readonly total: number
-  /** Rows the tool reported but the card does not step through. */
+  /** Rows the tool reported but the pointer does not step through. */
   readonly hidden: number
 }
 
@@ -180,7 +180,7 @@ export function raisesOfTurn(
  * Whether two raise reads are the same (the Chat selector's equality guard).
  * @param left - previous read.
  * @param right - next read.
- * @returns true when nothing the card renders changed.
+ * @returns true when nothing the banner renders changed.
  */
 export function sameRaises(left: readonly RaiseCall[], right: readonly RaiseCall[]): boolean {
   if (left === right) return true
@@ -203,7 +203,7 @@ export function sameRaises(left: readonly RaiseCall[], right: readonly RaiseCall
  * render as raises survive: non-raise actions are dropped, and a legacy payload
  * must match the rendering Session and its call.
  * @param calls - the Turn's raise calls, in settlement order.
- * @param sessionId - the Session rendering the card.
+ * @param sessionId - the Session rendering the banner.
  * @returns the distinct rows plus the reported/hidden counts.
  */
 export function raisedItemsOf(calls: readonly RaiseCall[], sessionId: string): RaisedItems {

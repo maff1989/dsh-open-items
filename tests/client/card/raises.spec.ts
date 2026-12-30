@@ -1,5 +1,5 @@
 /**
- * The raise card's Turn association and row merge, without a DOM.
+ * The raise banner's Turn association and row merge, without a DOM.
  *
  * The association rule is the part a reviewer must be able to check: the card
  * reads the Turn's own Chat Nodes from the Conversation Location index (never a

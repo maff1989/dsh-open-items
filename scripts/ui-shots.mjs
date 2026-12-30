@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Screenshot harness for the shared UI components, the Phase 4 page and the
- * Phase 5 in-session card/panel seats, plus the Phase 7 History tab, export
+ * Phase 5 in-session pointer/panel seats, plus the Phase 7 History tab, export
  * dialog and Settings section.
  *
  * Renders the REAL `src/client/ui/components` exports (not a modelled DOM) from
@@ -11,7 +11,7 @@
  * shipped flat default, the session-grouped view of the same list, one
  * `state=empty` variant, and the Phase 6 Review section (`state=review` with the
  * sibling set folded, `state=review-expanded` with it unfolded). The Phase 5
- * seats add the real raise card (`RaiseCard`) and the real session digest
+ * seats add the real raise banner (`RaiseBanner`) and the real session digest
  * (`OpenItemsPanel`). The Phase 7 seats add the real History tab
  * (`RegisterTab`) over a fake register store, the real `ExportDialog` over a
  * modelled backdrop, and the real `SettingsPage` over a fake
@@ -39,7 +39,7 @@
  *
  * What is modelled: the page frame around the components (padding, card chrome
  * and the small scenario label — all `pv-` classes in `entry.tsx`), the
- * conversation seat and prose line around the raise card, the right-sidebar host
+ * conversation seat and prose line around the raise banner, the right-sidebar host
  * box around the panel, the History list backdrop behind the export modal, the
  * narrow panel-material Settings shell, the `BulkBar` copy slots the dictionary
  * does not own yet, the application data (fixtures), the seats' injected route
@@ -97,7 +97,7 @@ const SCENARIOS = [
   { name: 'shortcuts', description: 'ShortcutSheet open over a small queue' },
   { name: 'settled', description: 'ItemDetail read-only seat of a settled record' },
   { name: 'page', description: 'real QueuePageV2 over a fake injected face (flat default, grouped, empty, Review folded, Review unfolded)' },
-  { name: 'card', description: 'real RaiseCard in a conversation seat (pager, item 2, raise receipt)' },
+  { name: 'card', description: 'real RaiseBanner in a conversation seat (counted pointer + Review)' },
   { name: 'panel', description: 'real OpenItemsPanel session digest (default, empty, cold offline)' },
   { name: 'history', description: 'real RegisterTab over a fake register store (default, archive period, all-time empty)' },
   { name: 'export', description: 'real ExportDialog open over a modelled History backdrop (default, archive, empty selection)' },
@@ -119,11 +119,6 @@ const VARIANTS = {
     { suffix: '-review-selected', state: 'review-selected' },
     { suffix: '-review-plan', state: 'review-plan' },
     { suffix: '-review-bulk', state: 'review-bulk' },
-  ],
-  card: [
-    { suffix: '', state: undefined },
-    { suffix: '-second', state: 'second' },
-    { suffix: '-receipt', state: 'receipt' },
   ],
   panel: [
     { suffix: '', state: undefined },

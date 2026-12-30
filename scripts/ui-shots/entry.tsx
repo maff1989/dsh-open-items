@@ -28,9 +28,9 @@
  * `node scripts/ui-shots.mjs --list` prints them. The `page` scenario also takes
  * `state=grouped` (Session grouping), `state=empty` (the empty section), or
  * `state=review` / `state=review-expanded` (the Review section over a curated
- * sibling-set snapshot) through the same real page; `card` takes
- * `state=second` or `state=receipt`, `panel` takes `state=empty` or
- * `state=offline`, and the Phase 7 seats take `state=archive`/`state=empty`
+ * sibling-set snapshot) through the same real page; `panel` takes
+ * `state=empty` or `state=offline`, and the Phase 7 seats take
+ * `state=archive`/`state=empty`
  * (`history`), `state=archive`/`state=empty` (`export`), or
  * `state=unavailable`/`state=failed` (`settings`).
  *
@@ -85,9 +85,9 @@ import { OpenItemsRpcError, type InboxTransport, type SettingsTransport } from '
 import { INITIAL_REGISTER_FILTERS } from '../../src/client/derive/register-view'
 import type { RegisterState, RegisterStore } from '../../src/client/data/register-store'
 import { cardEn, type OpenItemsCardKey } from '../../src/client/ui/card/card-locales'
-import type { CardTransport, ChatSelectorHook, RaiseCardProps } from '../../src/client/ui/card/slot-contracts'
+import type { ChatSelectorHook, RaiseBannerProps } from '../../src/client/ui/card/slot-contracts'
 import { CARD_STYLES } from '../../src/client/ui/card/card-styles'
-import { RaiseCard } from '../../src/client/ui/card/RaiseCard'
+import { RaiseBanner } from '../../src/client/ui/card/RaiseBanner'
 import { OpenItemsPanel } from '../../src/client/ui/panel/OpenItemsPanel'
 import { PANEL_STYLES } from '../../src/client/ui/panel/panelStyles'
 import type { OpenItemsPanelInjected, OpenItemsPanelProps } from '../../src/client/ui/panel/OpenItemsPanel'
@@ -272,8 +272,8 @@ const PREVIEW_CHROME_STYLES = `
 .pv-pagehost > .dsh-oi-v2page {
   height: auto;
 }
-/* Conversation-like seat of the raise card: the chat column's width and padding
-   plus one modelled prose line above the Turn tail. The card's own geometry and
+/* Conversation-like seat of the raise banner: the chat column's width and padding
+   plus one modelled prose line above the Turn tail. The banner's own geometry and
    the 4 px tool-row margin are the component's. */
 .pv-chat {
   box-sizing: border-box;
@@ -1483,11 +1483,11 @@ function previewReplyValue(item: OpenItemRecord, request: ReplyRequest): ReplyVa
 }
 
 // ---------------------------------------------------------------------------
-// `card`: the REAL Phase 5 raise card (`RaiseCard`) in a conversation-like seat.
-// The card, its item bodies, the shared answer options and the write path are
-// the product's modules; the fake supplies the conversation slice the seat would
-// inject (the Turn's Location index and its `open_items` tool results), the route
-// face, the clock, and the prose line above the Turn tail.
+// `card`: the REAL raise banner (`RaiseBanner`) in a conversation-like seat.
+// The banner is the product's module; the fake supplies the conversation slice
+// the seat would inject (the Turn's Location index and its `open_items` tool
+// result), the session id, the panel opener and the prose line above the Turn
+// tail.
 // ---------------------------------------------------------------------------
 /** Turn the seat renders (the fake Chat target holds exactly this Turn). */
 const CARD_TURN = 4
@@ -1559,31 +1559,8 @@ function cardChatOf(turn: number, nodes: readonly RaiseChatNodeLike[]): RaiseCha
   }
 }
 
-/** One durable record of an item the raise card already settled. */
-function cardSettledRecord(id: string, title: string, answer: string): OpenItemRecord {
-  const at = NOW - 12 * 60_000
-  return makeItem({
-    id,
-    state: 'resolved',
-    version: 2,
-    title,
-    body: 'The migration cannot continue until the registry is chosen.',
-    options: [answer],
-    source: { sessionId: CARD_SESSION, sessionTitle: 'Shared UI foundations', callId: CARD_CALL_ID, turn: CARD_TURN },
-    reply: { controls: ['option'], options: [answer], freeText: false, requiresConfirm: false },
-    resolution: { kind: 'answered', at, actor: 'user', payload: { type: 'option', option: answer }, deliveryId: 'preview-card-delivery' },
-    resolvedAt: at,
-    firstSeenAt: NOW - 95 * 60_000,
-    lastSeenAt: at,
-    updatedAt: at,
-    detectedBy: ['tool'],
-    dedupeKey: `preview|card|${id}`,
-  })
-}
-
-const CARD_FIRST_ITEM = cardRow()
 const CARD_RAISE_ITEMS: readonly CardItem[] = [
-  CARD_FIRST_ITEM,
+  cardRow(),
   cardRow({
     id: 'raise-item-2',
     title: 'Ship the migration as one pull request or two?',
@@ -1611,19 +1588,11 @@ const CARD_RAISE_ITEMS: readonly CardItem[] = [
 /**
  * Assemble the props the turn-tail seat would compose for one fake Turn.
  * @param items - the wire rows this Turn's `open_items` result recorded.
- * @param records - durable records a hydration read returns (settled rows).
- * @returns the real `RaiseCard` props.
+ * @returns the real `RaiseBanner` props.
  */
-function cardPropsOf(items: readonly CardItem[], records: readonly OpenItemRecord[] = []): RaiseCardProps {
-  const meta: CardMeta = { v: 1, items, total: items.length, truncated: false }
+function cardPropsOf(items: readonly CardItem[]): RaiseBannerProps {
+  const meta: CardMeta = { v: 2, action: 'raise', items, total: items.length, truncated: false }
   const chat = cardChatOf(CARD_TURN, [cardToolNode(CARD_CALL_ID, 12, meta)])
-  const transport: CardTransport = {
-    list: async () => ({ snapshot: pageSnapshotOf(records) }),
-    reply: async request => previewReplyValue(records[0] ?? makeItem(), request),
-    delivery: async () => ({}),
-    dismiss: async () => ({ item: records[0] ?? makeItem() }),
-    reopen: async () => ({ item: records[0] ?? makeItem() }),
-  }
   const useChat: ChatSelectorHook = selector => selector(chat)
   return {
     turn: { turn: CARD_TURN, status: 'closed', end: { seq: CARD_SEQ } },
@@ -1631,50 +1600,27 @@ function cardPropsOf(items: readonly CardItem[], records: readonly OpenItemRecor
     openFile: noop,
     t: cardText,
     sessionId: CARD_SESSION,
-    transport,
-    openInbox: noop,
-    now: () => NOW,
-    answerSignal: createAnswerSignalStore(() => NOW),
-    revealHarnessAsk: () => true,
-    isSubagent: () => false,
-    peerReadOnly: () => false,
+    openPanel: noop,
     useChat,
-  } as unknown as RaiseCardProps
+  } as unknown as RaiseBannerProps
 }
 
-const CARD_DEFAULT_PROPS = cardPropsOf(CARD_RAISE_ITEMS)
-// Opening on item 2 is the card's own rule: the first raise row was settled
-// elsewhere, so the seat positions on the first row that still needs a reader.
-const CARD_SECOND_PROPS = cardPropsOf(CARD_RAISE_ITEMS, [
-  cardSettledRecord(CARD_FIRST_ITEM.id, CARD_FIRST_ITEM.title, 'Corporate registry'),
-])
-// The raise is fully settled: the card collapses to the raise receipt, and the
-// item keeps its durable receipt with the record pointer.
-const CARD_RECEIPT_PROPS = cardPropsOf([CARD_FIRST_ITEM], [
-  cardSettledRecord(CARD_FIRST_ITEM.id, CARD_FIRST_ITEM.title, 'Corporate registry'),
-])
+const CARD_PROPS = cardPropsOf(CARD_RAISE_ITEMS)
 
 /**
- * `card`: the real raise card at a completed Turn's tail, under one modelled
- * prose line. `state=second` opens the pager on item 2 (item 1 settled
- * elsewhere); `state=receipt` renders the collapsed raise receipt.
+ * `card`: the real raise banner at a completed Turn's tail, under one modelled
+ * prose line: one counted pointer line and its Review action.
  */
-function CardScenario({ state }: { readonly state: string | undefined }): ReactNode {
-  const variant = state === 'second' ? 'second' : state === 'receipt' ? 'receipt' : 'default'
-  const props = variant === 'second'
-    ? CARD_SECOND_PROPS
-    : variant === 'receipt'
-      ? CARD_RECEIPT_PROPS
-      : CARD_DEFAULT_PROPS
+function CardScenario(): ReactNode {
   return (
-    <div className="pv-root" data-scenario="card" data-state={variant}>
-      <div className="pv-bar"><span>Open items — raise card</span></div>
+    <div className="pv-root" data-scenario="card">
+      <div className="pv-bar"><span>Open items — raise banner</span></div>
       <div className="pv-chat">
         <p className="pv-prose">
           I reviewed the migration plan and need a few decisions before I continue.
           <span className="pv-proseMeta">Completed Turn 4 · preview</span>
         </p>
-        <RaiseCard {...props} />
+        <RaiseBanner {...CARD_PROPS} />
       </div>
     </div>
   )
@@ -2309,7 +2255,7 @@ function App({ scenario, state }: { readonly scenario: Scenario; readonly state:
     case 'shortcuts': return <ShortcutsScenario />
     case 'settled': return <SettledScenario />
     case 'page': return <PageScenario state={state} />
-    case 'card': return <CardScenario state={state} />
+    case 'card': return <CardScenario />
     case 'panel': return <PanelScenario state={state} />
     case 'history': return <RegisterHistoryScenario state={state} />
     case 'export': return <ExportScenario state={state} />

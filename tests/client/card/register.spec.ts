@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 /**
- * Registration contract of the two in-session surfaces: the raise seat at the
- * completed Turn's tail, the keyed tool row kept for replay and the no-seat
- * fallback, the injected business face, the capability probe, the style/disposer
- * lifecycle and the card dictionary's integrity.
+ * Registration contract of the two inline pointer seats: the raise banner at
+ * the completed Turn's tail, the keyed tool row kept for replay, the injected
+ * session/opener face, the style/disposer lifecycle and the card dictionary's
+ * integrity.
+ *
+ * The seats own no transport, hydration or answer path, so the registration
+ * takes no such dependencies and its injected face carries nothing else.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -15,8 +18,8 @@ import { cardEn, cardZh, CARD_LOCALE_NAMESPACE, type OpenItemsCardKey } from '..
 import { registerOpenItemsCard } from '../../../src/client/ui/card/register'
 import {
   OPEN_ITEMS_TOOL_NAME,
-  RAISE_CARD_ENTRY_ID,
-  RAISE_CARD_ORDER,
+  RAISE_BANNER_ENTRY_ID,
+  RAISE_BANNER_ORDER,
   RAISE_SEAT,
 } from '../../../src/client/ui/card/slot-contracts'
 
@@ -31,7 +34,7 @@ interface CapturedRegistration {
 }
 
 /** A fake Cordis context recording every contribution. */
-function fakeContext(specs: Record<string, unknown> = { [RAISE_SEAT]: { kind: 'list', scope: 'session' } }): {
+function fakeContext(): {
   ctx: Context
   registrations: CapturedRegistration[]
   injected: string[]
@@ -56,7 +59,6 @@ function fakeContext(specs: Record<string, unknown> = { [RAISE_SEAT]: { kind: 'l
         registrations.push({ options, component })
         return () => undefined
       },
-      spec: (key: string) => specs[key],
     },
     locale: {
       register: (namespace: string, dicts: Record<string, Record<string, string>>) => {
@@ -73,15 +75,10 @@ function registrationOf(registrations: readonly CapturedRegistration[], name: st
   return registrations.find(registration => registration.options.name === name)
 }
 
-/** Placeholder names of one template. */
-function placeholders(template: string): string[] {
-  return [...template.matchAll(/\{(\w+)\}/gu)].map(match => match[1] ?? '').sort()
-}
-
 describe('registerOpenItemsCard', () => {
-  it('registers the raise seat and the keyed tool row', () => {
+  it('registers the raise banner and the keyed tool row', () => {
     const { ctx, registrations, injected } = fakeContext()
-    registerOpenItemsCard(ctx, { transport: vi.fn() as never, openInbox: vi.fn() })
+    registerOpenItemsCard(ctx, { openPanel: vi.fn() })
 
     expect(registrations).toHaveLength(2)
     expect(injected).toEqual([RAISE_SEAT, 'tool.call.toolview'])
@@ -89,8 +86,8 @@ describe('registerOpenItemsCard', () => {
     const raise = registrationOf(registrations, RAISE_SEAT)
     expect(raise?.options).toMatchObject({
       name: 'conversation.chat.turnTail',
-      id: RAISE_CARD_ENTRY_ID,
-      order: RAISE_CARD_ORDER,
+      id: RAISE_BANNER_ENTRY_ID,
+      order: RAISE_BANNER_ORDER,
       locale: CARD_LOCALE_NAMESPACE,
     })
     expect(typeof raise?.component).toBe('function')
@@ -102,78 +99,34 @@ describe('registerOpenItemsCard', () => {
       locale: CARD_LOCALE_NAMESPACE,
     })
     expect(OPEN_ITEMS_TOOL_NAME).toBe('open_items')
-    expect(RAISE_CARD_ENTRY_ID).toBe('dsh-open-items/raise')
+    expect(RAISE_BANNER_ENTRY_ID).toBe('dsh-open-items/raise')
     expect(typeof row?.component).toBe('function')
     // Two different components: the seats cannot drift into one another.
     expect(raise?.component).not.toBe(row?.component)
   })
 
-  it('injects the session id, the route face and the peer/session probes into both seats', () => {
+  it('injects only the session id and the shared panel opener', () => {
     const { ctx, registrations } = fakeContext()
-    const transport = { list: vi.fn(), reply: vi.fn(), delivery: vi.fn() }
-    const openInbox = vi.fn()
-    const now = (): number => 42
-    const sessionIsSubagent = (sessionId: string): boolean => sessionId === 'sub-session'
-    const peerReadOnly = (): boolean => true
-    const revealHarnessAsk = vi.fn(() => true)
-    registerOpenItemsCard(ctx, {
-      transport: transport as never,
-      openInbox,
-      now,
-      sessionIsSubagent,
-      peerReadOnly,
-      revealHarnessAsk,
-    })
+    const openPanel = vi.fn()
+    registerOpenItemsCard(ctx, { openPanel })
 
     for (const registration of registrations) {
       const inject = registration.options.inject as (sessionId: string) => Record<string, unknown>
       const face = inject('session-1')
       expect(face.sessionId).toBe('session-1')
-      expect(face.transport).toBe(transport)
-      expect(face.openInbox).toBe(openInbox)
-      expect((face.now as () => number)()).toBe(42)
-      expect((face.isSubagent as () => boolean)()).toBe(false)
-      expect((face.peerReadOnly as () => boolean)()).toBe(true)
-      expect(face.revealHarnessAsk).toBe(revealHarnessAsk)
-
-      const subagentFace = inject('sub-session')
-      expect((subagentFace.isSubagent as () => boolean)()).toBe(true)
+      expect(face.openPanel).toBe(openPanel)
+      expect(Object.keys(face).sort()).toEqual(['openPanel', 'sessionId'])
     }
-  })
-
-  it('probes the live slot declaration for the capability fallback', () => {
-    const withSeat = fakeContext({ [RAISE_SEAT]: { kind: 'list', scope: 'session' } })
-    registerOpenItemsCard(withSeat.ctx, { transport: vi.fn() as never, openInbox: vi.fn() })
-    const seatFace = (registrationOf(withSeat.registrations, 'tool.call.toolview')?.options.inject as
-      (sessionId: string) => Record<string, unknown>)('session-1')
-    expect((seatFace.raiseSeatAvailable as () => boolean)()).toBe(true)
-
-    const olderHost = fakeContext({})
-    registerOpenItemsCard(olderHost.ctx, { transport: vi.fn() as never, openInbox: vi.fn() })
-    const legacyFace = (registrationOf(olderHost.registrations, 'tool.call.toolview')?.options.inject as
-      (sessionId: string) => Record<string, unknown>)('session-1')
-    expect((legacyFace.raiseSeatAvailable as () => boolean)()).toBe(false)
-  })
-
-  it('accepts a composition-supplied capability probe', () => {
-    const { ctx, registrations } = fakeContext()
-    registerOpenItemsCard(ctx, {
-      transport: vi.fn() as never,
-      openInbox: vi.fn(),
-      raiseSeatAvailable: () => true,
-    })
-    const face = (registrationOf(registrations, RAISE_SEAT)?.options.inject as
-      (sessionId: string) => Record<string, unknown>)('session-1')
-    expect((face.raiseSeatAvailable as () => boolean)()).toBe(true)
   })
 
   it('owns a stylesheet and its disposers', () => {
     const { ctx, disposers } = fakeContext()
-    registerOpenItemsCard(ctx, { transport: vi.fn() as never, openInbox: vi.fn() })
+    registerOpenItemsCard(ctx, { openPanel: vi.fn() })
     const style = document.head.querySelector('style[data-plugin-css="dsh-open-items"][data-plugin-css-part="card"]')
     expect(style).not.toBeNull()
-    expect(style?.textContent).toContain('.dsh-oi-card')
-    expect(style?.textContent).toContain('.dsh-oi-raisePager')
+    expect(style?.textContent).toContain('.dsh-oi-pointer')
+    expect(style?.textContent).toContain('.dsh-oi-quiet')
+    expect(style?.textContent).not.toContain('.dsh-oi-cardItem')
     expect(document.head.querySelectorAll('style[data-plugin-css="dsh-open-items"]')).toHaveLength(1)
     for (const dispose of disposers) dispose()
     expect(document.head.querySelector('style[data-plugin-css="dsh-open-items"]')).toBeNull()
@@ -181,7 +134,7 @@ describe('registerOpenItemsCard', () => {
 
   it('registers its own card dictionary with both baseline locales', () => {
     const { ctx, dictionaries } = fakeContext()
-    registerOpenItemsCard(ctx, { transport: vi.fn() as never, openInbox: vi.fn() })
+    registerOpenItemsCard(ctx, { openPanel: vi.fn() })
     expect(dictionaries).toHaveLength(1)
     expect(dictionaries[0]?.namespace).toBe('openItemsCard')
     expect(Object.keys(dictionaries[0]?.dicts ?? {})).toEqual(['en', 'zh'])
@@ -198,23 +151,24 @@ describe('card locale dictionary', () => {
       expect(value.trim(), `en.${key}`).not.toBe('')
       const zhValue = cardZh[key as OpenItemsCardKey]
       expect(zhValue?.trim(), `zh.${key}`).not.toBe('')
-      expect(placeholders(zhValue ?? ''), `zh.${key}`).toEqual(placeholders(value))
+      expect([...(zhValue ?? '').matchAll(/\{(\w+)\}/gu)].map(match => match[1]).sort()).toEqual(
+        [...value.matchAll(/\{(\w+)\}/gu)].map(match => match[1]).sort(),
+      )
     }
   })
 
-  it('keeps the two send claims as different sentences', () => {
-    expect(cardEn['card.receipt.applied']).not.toBe(cardEn['card.receipt.recorded'])
-    expect(cardEn['card.receipt.applied']).toContain('next step')
-    expect(cardEn['card.receipt.recorded']).toContain('next runs')
-  })
-
-  it('does not claim the plugin owns a harness ask', () => {
-    for (const key of ['card.ask.approval', 'card.ask.question', 'card.ask.plan-review'] as const) {
-      expect(cardEn[key]).toContain('harness owns')
-      expect(cardEn[key]).not.toContain('answered in Open items')
-    }
-    // The pager is a position, not a claim about the record.
-    expect(cardEn['card.pager']).toContain('{index}')
-    expect(cardEn['card.pager']).toContain('{total}')
+  it('keeps only the pointer-rail copy', () => {
+    expect(Object.keys(cardEn).sort()).toEqual([
+      'card.errorDetail',
+      'card.legacy',
+      'card.raise.aria',
+      'card.raised.one',
+      'card.raised.other',
+      'card.review',
+      'card.toolTitle',
+    ])
+    expect(cardEn['card.raised.one']).toContain('{count}')
+    expect(cardEn['card.raised.other']).toContain('{count}')
+    expect(cardEn['card.review']).toBe('Review')
   })
 })
