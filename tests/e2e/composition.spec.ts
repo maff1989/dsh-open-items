@@ -17,6 +17,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { CaptureEvent } from '../../src/host/capture-contract'
+import { REPLY_NOTES } from '../../src/host/delivery'
 import type {
   DeliveryValue,
   HelloValue,
@@ -603,16 +604,17 @@ describe('authored approval flow (tool raise, no live card)', () => {
       payload: { type: 'approval', outcome: 'allow-once' },
       requestedTrack: 'client-settle',
     })).toBe('bad-request')
-    // An unconfirmed send against an idle session is refused, not recorded: a
-    // decision the agent never received must not resolve the item.
+    // An unconfirmed send against an idle session is refused before anything is
+    // persisted: a decision the agent never received must not resolve the item.
     expect(await composed.failCode('reply', {
       itemId,
       expectedVersion: item.version,
-      deliveryId: 'authored-unconfirmed',
-      payload: { type: 'approval', outcome: 'allow-once' },
+      deliveryId: 'authored-send',
+      payload: { type: 'approval', outcome: 'allow-once', note: 'restarted; verified at 320/640/880' },
       requestedTrack: 'session-message',
-    })).toBe('bad-request')
+    })).toBe('confirmation-required')
     expect(stored(composed, itemId)).toMatchObject({ state: 'open', deliveries: [] })
+    expect(stored(composed, itemId).version).toBe(item.version)
     expect(agent.followups).toHaveLength(0)
 
     // The explicit, confirmed send is the real path: a durable notice into the
@@ -654,9 +656,64 @@ describe('authored approval flow (tool raise, no live card)', () => {
       requestedTrack: 'session-message',
       confirmedWake: true,
     })
-    expect(repeat.delivery.deliveryId).toBe('authored-send')
+    expect(repeat.delivery?.deliveryId).toBe('authored-send')
     expect(agent.followups).toHaveLength(1)
     expect(stored(composed, itemId).deliveries).toHaveLength(1)
+    expect(composed.appends()).toBe(0)
+  })
+})
+
+describe('pure record over the route', () => {
+  it('saves the answer with no delivery attempt and replays the same delivery id idempotently', async () => {
+    const agent = fakeAgent('session-1', 'idle')
+    const composed = await plugin({
+      agents: new Map([['session-1', agent]]),
+      sessions: [{ sessionId: 'session-1', updatedAt: NOW, running: false }],
+      now: () => NOW,
+    })
+    const raised = await composed.runTool({
+      action: 'raise',
+      kind: 'decision',
+      title: 'Record without sending?',
+    }, 'session-1', 'call-record') as { items: { id: string }[] }
+    const itemId = raised.items[0]!.id
+    const item = stored(composed, itemId)
+
+    const recorded = await composed.ok<ReplyValue>('reply', {
+      itemId,
+      expectedVersion: item.version,
+      deliveryId: 'delivery-record',
+      payload: { type: 'text', text: 'yes, record it' },
+    })
+    expect(recorded.outcome).toBe('recorded')
+    expect(recorded.delivery).toBeUndefined()
+    expect(recorded.note).toBe(REPLY_NOTES.turnEnded)
+    expect(agent.followups).toHaveLength(0)
+    expect(agent.steers).toHaveLength(0)
+    const after = stored(composed, itemId)
+    expect(after).toMatchObject({
+      state: 'awaiting',
+      acknowledgement: { state: 'pending' },
+      resolution: {
+        kind: 'answered',
+        actor: 'user',
+        deliveryId: 'delivery-record',
+        payload: { type: 'text', text: 'yes, record it' },
+      },
+    })
+    expect(after.deliveries).toEqual([])
+
+    const repeat = await composed.ok<ReplyValue>('reply', {
+      itemId,
+      expectedVersion: item.version,
+      deliveryId: 'delivery-record',
+      payload: { type: 'text', text: 'yes, record it' },
+    })
+    expect(repeat.outcome).toBe('recorded')
+    expect(repeat.delivery).toBeUndefined()
+    expect(repeat.note).toBe(REPLY_NOTES.alreadyRecorded)
+    expect(stored(composed, itemId).version).toBe(after.version)
+    expect(agent.followups).toHaveLength(0)
     expect(composed.appends()).toBe(0)
   })
 })

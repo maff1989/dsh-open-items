@@ -58,6 +58,33 @@ async function queuedAnswer(composed: ComposedCore, deliveryId: string): Promise
   return item.id
 }
 
+/** A recorded answer with no delivery attempt: awaiting with a durable resolution. */
+async function recordedAnswer(composed: ComposedCore, deliveryId: string): Promise<string> {
+  const { item } = await composed.service.create({
+    kind: 'decision',
+    title: `Record ${deliveryId}?`,
+    sessionId: 'session-1',
+  })
+  const written = await composed.service.recordAnswer({
+    itemId: item.id,
+    expectedVersion: item.version,
+    deliveryId,
+    payload: { type: 'text', text: 'yes' },
+  })
+  expect(written).toMatchObject({
+    state: 'awaiting',
+    acknowledgement: { state: 'pending' },
+    resolution: {
+      kind: 'answered',
+      actor: 'user',
+      deliveryId,
+      payload: { type: 'text', text: 'yes' },
+    },
+  })
+  expect(written.deliveries).toEqual([])
+  return written.id
+}
+
 describe('delivered evidence', () => {
   it('moves the recorded queued attempt to delivered with log coordinates', async () => {
     const composed = await core()
@@ -234,5 +261,58 @@ describe('acknowledgement evidence', () => {
       state: 'resolved',
       acknowledgement: { state: 'none' },
     })
+  })
+})
+
+describe('a recorded answer has no delivery attempt', () => {
+  it('is not acknowledgement-eligible and keeps the window as its honest negative', async () => {
+    const composed = await core()
+    const recordedId = await recordedAnswer(composed, 'record-delivery-1')
+    const queuedId = await queuedAnswer(composed, 'queued-delivery-1')
+
+    const applied = await composed.service.applyEvidence([{
+      type: 'acknowledged',
+      sessionId: 'session-1',
+      kind: 'next-turn',
+      seq: 31,
+      at: NOW + 1000,
+    }])
+    // Only the item with a real delivery attempt is acknowledged.
+    expect(applied).toBe(1)
+    expect(composed.service.get(recordedId)).toMatchObject({
+      state: 'awaiting',
+      acknowledgement: { state: 'pending' },
+      deliveries: [],
+    })
+    expect(composed.service.get(queuedId)).toMatchObject({
+      state: 'resolved',
+      acknowledgement: { state: 'observed', evidence: { kind: 'next-turn', seq: 31 } },
+    })
+
+    await composed.store.sweep(NOW + 25 * 60 * 60 * 1000)
+    expect(composed.service.get(recordedId)).toMatchObject({
+      state: 'resolved',
+      acknowledgement: { state: 'none' },
+      resolution: {
+        kind: 'answered',
+        deliveryId: 'record-delivery-1',
+        payload: { type: 'text', text: 'yes' },
+      },
+    })
+    expect(composed.service.get(recordedId)?.deliveries).toEqual([])
+  })
+
+  it('returns the existing item when the same recorded delivery id is replayed', async () => {
+    const composed = await core()
+    const itemId = await recordedAnswer(composed, 'record-delivery-2')
+    const before = composed.service.get(itemId)!
+    const replayed = await composed.service.recordAnswer({
+      itemId,
+      expectedVersion: before.version,
+      deliveryId: 'record-delivery-2',
+      payload: { type: 'text', text: 'yes' },
+    })
+    expect(replayed.version).toBe(before.version)
+    expect(replayed).toMatchObject({ state: 'awaiting', deliveries: [], acknowledgement: { state: 'pending' } })
   })
 })

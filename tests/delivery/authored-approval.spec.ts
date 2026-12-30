@@ -102,9 +102,11 @@ describe('the decision is delivered as a session message', () => {
 
     expect(result.outcome).toBe('sent')
     expect(result.note).toBe(REPLY_NOTES.sentSteer)
-    expect(result.delivery.track).toBe('session-message')
-    expect(result.delivery.state).toBe('queued')
-    expect(result.delivery.payload).toEqual({ type: 'approval', outcome: 'allow-once' })
+    expect(result.delivery).toMatchObject({
+      track: 'session-message',
+      state: 'queued',
+      payload: { type: 'approval', outcome: 'allow-once' },
+    })
     // A message is not a settle: no resolution, and the item waits for evidence.
     expect(result.item.state).toBe('awaiting')
     expect(result.item.resolution).toBeUndefined()
@@ -131,7 +133,7 @@ describe('the decision is delivered as a session message', () => {
     const result = await engine.reply(decisionRequest(item, { payload }), 'req-1')
 
     expect(result.outcome).toBe('sent')
-    expect(result.delivery.payload).toEqual(payload)
+    expect(result.delivery?.payload).toEqual(payload)
     expect(result.item.resolution).toBeUndefined()
     expect(sessions.calls[0]?.message?.text).toBe(
       `Reply from the user via Open Items (item ${item.id}, approval):\nDenied.\nNote: staging is still down`,
@@ -156,7 +158,7 @@ describe('the decision is delivered as a session message', () => {
     expect(result.note).toBe(REPLY_NOTES.sentFollowup)
     expect(sessions.resumes).toBe(1)
     expect(sessions.calls.map(call => call.op)).toEqual(['followup', 'flush'])
-    expect(result.delivery.state).toBe('queued')
+    expect(result.delivery?.state).toBe('queued')
     expect(result.item.state).toBe('awaiting')
   })
 
@@ -168,7 +170,7 @@ describe('the decision is delivered as a session message', () => {
     expect(first.outcome).toBe('sent')
     expect(second.outcome).toBe('sent')
     expect(second.note).toBe(REPLY_NOTES.alreadyRecorded)
-    expect(second.delivery.deliveryId).toBe('delivery-1')
+    expect(second.delivery?.deliveryId).toBe('delivery-1')
     expect(sessions.calls.map(call => call.op)).toEqual(['steer', 'flush'])
     expect(store.writes).toHaveLength(1)
   })
@@ -180,10 +182,11 @@ describe('a decision is never recorded without being delivered', () => {
     const request = decisionRequest(item, { confirmedWake: undefined })
 
     await expect(engine.reply(request, 'req-1')).rejects.toMatchObject({
-      code: 'bad-request',
+      code: 'confirmation-required',
       message: expect.stringContaining('Send and resume now'),
     })
     expect(store.writes).toHaveLength(0)
+    expect(store.answerWrites).toHaveLength(0)
     expect(store.current().state).toBe('open')
     expect(store.current().deliveries).toEqual([])
     expect(sessions.calls).toHaveLength(0)
@@ -229,8 +232,7 @@ describe('the item origin decides which track may carry the decision', () => {
     const result = await engine.reply(decisionRequest(item, { requestedTrack: 'client-settle' }), 'req-1')
 
     expect(result.outcome).toBe('applied')
-    expect(result.delivery.track).toBe('client-settle')
-    expect(result.delivery.state).toBe('settled')
+    expect(result.delivery).toMatchObject({ track: 'client-settle', state: 'settled' })
     expect(result.item.resolution).toMatchObject({
       payload: { type: 'approval', outcome: 'allow-once' },
     })

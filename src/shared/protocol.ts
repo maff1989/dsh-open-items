@@ -72,6 +72,12 @@ export type OpenItemsErrorCode =
   | 'session-archived'
   | 'agent-unavailable'
   | 'unknown-outcome'
+  /**
+   * The send would wake an idle or cold session, and the request did not carry
+   * the user's explicit confirmation. Nothing was persisted or sent; confirm and
+   * retry with the same delivery id.
+   */
+  | 'confirmation-required'
   /** The deployment does not have this capability wired (e.g. `reply` before the delivery layer mounts). */
   | 'not-configured'
   | 'unknown'
@@ -272,8 +278,16 @@ export interface ReplyRequest {
 /** Outcome of one reply attempt. */
 export interface ReplyValue {
   readonly item: import('./schema').OpenItemRecord
-  readonly delivery: import('./schema').DeliveryRecord
-  /** `applied` for a settle, `sent` for a delivered message, `recorded` when no wake happened. */
+  /**
+   * The delivery attempt this reply produced. Absent for a `recorded` outcome:
+   * a pure record appends no delivery attempt, so the answer lives only on the
+   * item's answered resolution.
+   */
+  readonly delivery?: import('./schema').DeliveryRecord
+  /**
+   * `applied` for a settle, `sent` for a delivered message, `recorded` when the
+   * answer was saved on the item with no delivery attempt.
+   */
   readonly outcome: 'applied' | 'sent' | 'recorded'
   /** Present when the agent was not reached and the answer waits for its next run. */
   readonly note?: string

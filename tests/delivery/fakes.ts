@@ -10,6 +10,7 @@ import type {
   HostSettleRequest,
   HostSettleResult,
   OutboundMessage,
+  RecordAnswerInput,
   RecordAttemptInput,
   ReplyCapabilities,
   ReplyStorePort,
@@ -29,6 +30,8 @@ export function namedError(name: string, message: string): Error {
 export interface FakeStore extends ReplyStorePort {
   /** Every attempt the engine tried to persist, in order. */
   readonly writes: readonly RecordAttemptInput[]
+  /** Every delivery-free answer the engine tried to persist, in order. */
+  readonly answerWrites: readonly RecordAnswerInput[]
   /** Current durable record. */
   current(): OpenItemRecord
   /** Replace the record (simulates another writer landing first). */
@@ -40,14 +43,20 @@ export interface FakeStore extends ReplyStorePort {
 /**
  * Create the fake store port.
  * @param initial - starting item (build it through `makeItem` so it is valid).
+ * @param now - clock for recorded answers (defaults to `Date.now`).
  * @returns the port plus test-only inspection helpers.
  */
-export function createFakeStore(initial: OpenItemRecord): FakeStore {
+export function createFakeStore(
+  initial: OpenItemRecord,
+  now: () => number = Date.now,
+): FakeStore {
   let record = initial
   let conflict = false
   const writes: RecordAttemptInput[] = []
+  const answerWrites: RecordAnswerInput[] = []
   return {
     writes,
+    answerWrites,
     current: () => record,
     set: next => {
       record = next
@@ -56,6 +65,40 @@ export function createFakeStore(initial: OpenItemRecord): FakeStore {
       conflict = true
     },
     get: id => (record.id === id ? record : undefined),
+    async recordAnswer(input: RecordAnswerInput): Promise<OpenItemRecord> {
+      answerWrites.push(input)
+      const current = record
+      if (input.itemId !== current.id) throw namedError('NotFoundError', `open item "${input.itemId}" was not found`)
+      if (conflict || input.expectedVersion !== current.version) {
+        throw namedError(
+          'ConflictError',
+          `open item "${current.id}" changed (expected version ${input.expectedVersion}, found ${current.version})`,
+        )
+      }
+      if (current.state !== 'open') {
+        throw namedError('InvalidTransitionError', `cannot answer an item in state ${current.state}`)
+      }
+      const at = now()
+      const next = parseItemRecord({
+        ...current,
+        state: 'awaiting',
+        resolution: {
+          kind: 'answered',
+          at,
+          actor: 'user',
+          payload: input.payload,
+          deliveryId: input.deliveryId,
+        },
+        acknowledgement: { state: 'pending' },
+        resolvedAt: undefined,
+        updatedAt: at,
+        version: current.version + 1,
+        history: [...current.history, { at, action: 'answered' }]
+          .slice(-MAX_HISTORY_ENTRIES),
+      })
+      record = next
+      return next
+    },
     async recordAttempt(input: RecordAttemptInput): Promise<OpenItemRecord> {
       writes.push(input)
       const current = record

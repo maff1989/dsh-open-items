@@ -32,7 +32,7 @@ import {
   planCandidateDecay,
   type CandidateDecayReport,
 } from './candidate-decay'
-import type { RecordAttemptInput } from './delivery-contract'
+import type { RecordAnswerInput, RecordAttemptInput } from './delivery-contract'
 import { BACKFILL_META_KEY, INSTALL_META_KEY, SETTINGS_META_KEY, openItemsDomain, type OpenItemsDomain } from './domain'
 import { migrateLegacyStore, type LegacyMigrationReport } from './migration'
 import { DAY_MS, planRetention, type RetentionPolicy } from './retention'
@@ -171,6 +171,19 @@ export function detectorEvidenceKind(code: string): AcknowledgementEvidence {
 /** The detector code carried by a detector resolution, when it has one. */
 function resolutionCode(resolution: Resolution): string {
   return resolution.payload.type === 'detector' ? resolution.payload.code : ''
+}
+
+/**
+ * Whether an answered resolution carrying this delivery id is already recorded
+ * on the item, current or archived in its resolution log.
+ * @param record - stored item.
+ * @param deliveryId - delivery id to look for.
+ * @returns true when this answer was already recorded with no delivery attempt.
+ */
+function recordedAnswerOf(record: OpenItemRecord, deliveryId: string): boolean {
+  if (record.resolution?.kind === 'answered' && record.resolution.deliveryId === deliveryId) return true
+  return record.resolutionLog?.some(entry =>
+    entry.kind === 'answered' && entry.deliveryId === deliveryId) === true
 }
 
 /** No item with that id exists. */
@@ -945,6 +958,29 @@ export class OpenItemsStore implements CaptureSink {
         version: record.version + 1,
         history: appendHistory(record.history, now, failed ? 'reply-failed' : 'replied', input.delivery.track),
       }
+    })
+  }
+
+  /**
+   * Record the user's answer on the item with no delivery attempt (a pure record).
+   *
+   * The answer becomes the item's answered resolution carrying the delivery id;
+   * the item becomes awaiting with a pending acknowledgement and no delivery is
+   * appended. No track is invented and no channel is claimed. Because no
+   * attempt exists for evidence to move, the acknowledgement window is the
+   * honest negative. A repeat of the same delivery id returns the item unchanged.
+   * @param input - answer coordinates and payload (see `delivery-contract.ts`).
+   * @returns the written record, or the existing one for a replayed answer.
+   * @throws {NotFoundError} when no such item exists.
+   * @throws {ConflictError} when the CAS token is stale.
+   * @throws {InvalidTransitionError} when the item cannot be answered now.
+   */
+  async recordAnswer(input: RecordAnswerInput): Promise<OpenItemRecord> {
+    const current = this.get(input.itemId)
+    if (current === undefined) throw new NotFoundError(input.itemId)
+    if (recordedAnswerOf(current, input.deliveryId)) return current
+    return await this.answer(input.itemId, input.expectedVersion, input.payload, {
+      deliveryId: input.deliveryId,
     })
   }
 

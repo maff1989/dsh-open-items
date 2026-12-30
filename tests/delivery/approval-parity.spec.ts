@@ -65,9 +65,11 @@ describe('one request, one decision', () => {
     const result = await engine.reply(settleRequest(item), 'req-1')
 
     expect(result.outcome).toBe('applied')
-    expect(result.delivery.track).toBe('client-settle')
-    expect(result.delivery.state).toBe('settled')
-    expect(result.delivery.payload).toEqual({ type: 'approval', outcome: 'allow-once' })
+    expect(result.delivery).toMatchObject({
+      track: 'client-settle',
+      state: 'settled',
+      payload: { type: 'approval', outcome: 'allow-once' },
+    })
     expect(result.item.state).toBe('awaiting')
     expect(result.item.resolution).toMatchObject({
       kind: 'answered',
@@ -87,7 +89,7 @@ describe('one request, one decision', () => {
       payload: { type: 'approval', outcome: 'deny', note: 'too risky while staging is down' },
     }), 'req-1')
     expect(result.outcome).toBe('applied')
-    expect(result.delivery.payload).toEqual({
+    expect(result.delivery?.payload).toEqual({
       type: 'approval',
       outcome: 'deny',
       note: 'too risky while staging is down',

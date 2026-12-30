@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 import { createReplyEngine, REPLY_NOTES } from '../../src/host/delivery'
 import { ReplyEngineError } from '../../src/host/delivery-contract'
 import { MAX_BODY_CHARS } from '../../src/shared/records'
-import type { OpenItemRecord } from '../../src/shared/schema'
+import type { DeliveryRecord, OpenItemRecord } from '../../src/shared/schema'
 import type { ReplyRequest, ReplyValue } from '../../src/shared/protocol'
 import { makeItem, T0 } from '../fixtures'
 import {
@@ -29,7 +29,7 @@ function mount(options: { item?: Partial<OpenItemRecord>; sessions?: FakeSession
   engine: ReturnType<typeof createReplyEngine>
 } {
   const item = makeItem(options.item ?? {})
-  const store = createFakeStore(item)
+  const store = createFakeStore(item, () => NOW)
   const sessions = createFakeSessions(options.sessions ?? {})
   const engine = createReplyEngine({ store, sessions, now: () => NOW })
   return { item, store, sessions, engine }
@@ -46,8 +46,9 @@ function replyFor(item: OpenItemRecord, patch: Partial<ReplyRequest> = {}): Repl
   }
 }
 
-/** The recorded delivery with one id, or a failure. */
-function deliveryIn(result: ReplyValue): ReplyValue['delivery'] {
+/** The recorded delivery of a sent/applied reply, or a failure. */
+function deliveryIn(result: ReplyValue): DeliveryRecord {
+  if (result.delivery === undefined) throw new Error(`expected a delivery attempt for outcome ${result.outcome}`)
   return result.delivery
 }
 
@@ -104,7 +105,7 @@ describe('guard order (DESIGN §6.7)', () => {
     const result = await engine.reply(replyFor(seeded), 'req-2')
     expect(result.outcome).toBe('sent')
     expect(result.note).toBe(REPLY_NOTES.alreadyRecorded)
-    expect(result.delivery.state).toBe('queued')
+    expect(deliveryIn(result).state).toBe('queued')
     expect(store.writes).toHaveLength(0)
     expect(sessions.probes).toBe(0)
     expect(sessions.calls).toHaveLength(0)
@@ -212,8 +213,7 @@ describe('track 3: message delivery', () => {
 
     expect(result.outcome).toBe('recorded')
     expect(result.note).toBe(REPLY_NOTES.turnEnded)
-    expect(deliveryIn(result).track).toBe('host-settle')
-    expect(deliveryIn(result).state).toBe('settled')
+    expect(result.delivery).toBeUndefined()
     expect(result.item.state).toBe('awaiting')
     expect(result.item.resolution).toMatchObject({
       kind: 'answered',
@@ -222,8 +222,14 @@ describe('track 3: message delivery', () => {
       payload: { type: 'text', text: 'ship it on Friday' },
     })
     expect(result.item.acknowledgement?.state).toBe('pending')
+    expect(result.item.deliveries).toEqual([])
     expect(sessions.calls).toHaveLength(0)
-    expect(store.writes).toHaveLength(1)
+    expect(store.writes).toHaveLength(0)
+    expect(store.answerWrites).toHaveLength(1)
+    expect(store.answerWrites[0]).toMatchObject({
+      deliveryId: 'delivery-1',
+      payload: { type: 'text', text: 'ship it on Friday' },
+    })
   })
 
   it('wakes a cold session only for a confirmed send', async () => {
@@ -242,16 +248,47 @@ describe('track 3: message delivery', () => {
     expect(result.item.state).toBe('awaiting')
   })
 
-  it('does not wake on an unconfirmed explicit send', async () => {
-    const { item, sessions, engine } = mount({
+  it.each([
+    ['live idle', { ok: true, agent: { name: 'agent-7' }, running: false, turnOpen: false }],
+    ['cold', { ok: false, reason: 'agent-unavailable' }],
+  ] as const)('refuses an unconfirmed explicit send to a %s session before any write or session action', async (_name, probe) => {
+    const { item, store, sessions, engine } = mount({
+      item: { blocking: true },
+      sessions: { probe },
+    })
+    const before = store.current()
+    await expect(engine.reply(replyFor(item, { requestedTrack: 'session-message' }), 'req-1'))
+      .rejects.toMatchObject({ code: 'confirmation-required', message: REPLY_NOTES.idleUnconfirmed })
+    expect(store.writes).toHaveLength(0)
+    expect(store.answerWrites).toHaveLength(0)
+    expect(store.current()).toEqual(before)
+    expect(sessions.resumes).toBe(0)
+    expect(sessions.calls).toHaveLength(0)
+  })
+
+  it('delivers the confirmed retry with the same deliveryId after the refusal', async () => {
+    const { item, store, sessions, engine } = mount({
       item: { blocking: true },
       sessions: { probe: { ok: false, reason: 'agent-unavailable' } },
     })
-    const result = await engine.reply(replyFor(item, { requestedTrack: 'session-message' }), 'req-1')
-    expect(result.outcome).toBe('recorded')
-    expect(result.note).toBe(REPLY_NOTES.idleUnconfirmed)
-    expect(sessions.resumes).toBe(0)
-    expect(sessions.calls).toHaveLength(0)
+    const refused = replyFor(item, { requestedTrack: 'session-message' })
+    await expect(engine.reply(refused, 'req-1')).rejects.toMatchObject({ code: 'confirmation-required' })
+    expect(store.writes).toHaveLength(0)
+    expect(store.answerWrites).toHaveLength(0)
+
+    const result = await engine.reply({ ...refused, confirmedWake: true }, 'req-2')
+    expect(result.outcome).toBe('sent')
+    expect(result.note).toBe(REPLY_NOTES.sentFollowup)
+    expect(deliveryIn(result)).toMatchObject({
+      deliveryId: 'delivery-1',
+      track: 'session-message',
+      state: 'queued',
+    })
+    expect(sessions.resumes).toBe(1)
+    expect(sessions.calls.map(call => call.op)).toEqual(['followup', 'flush'])
+    expect(store.writes).toHaveLength(1)
+    expect(store.answerWrites).toHaveLength(0)
+    expect(store.current().state).toBe('awaiting')
   })
 
   it('fails with agent-unavailable when the confirmed resume fails', async () => {
@@ -333,6 +370,7 @@ describe('track 1 and the degraded track 2', () => {
     const result = await engine.reply(replyFor(item, { requestedTrack: 'host-settle' }), 'req-1')
     expect(result.outcome).toBe('recorded')
     expect(result.note).toBe(REPLY_NOTES.hostSettle)
+    expect(result.delivery).toBeUndefined()
     expect(sessions.resumes).toBe(0)
   })
 
@@ -358,7 +396,7 @@ describe('evidence and honesty', () => {
     })
     const result = await engine.reply(replyFor(item), 'req-1')
     expect(result.outcome).toBe('sent')
-    expect(result.delivery.state).toBe('queued')
+    expect(deliveryIn(result).state).toBe('queued')
     expect(result.note).toContain(REPLY_NOTES.durabilityWarning)
   })
 
@@ -418,6 +456,27 @@ describe('idempotency end to end', () => {
     expect(second.outcome).toBe('sent')
     expect(second.note).toBe(REPLY_NOTES.alreadyRecorded)
     expect(sessions.calls.map(call => call.op)).toEqual(['steer', 'flush'])
+  })
+
+  it('returns the recorded outcome for a repeated recorded deliveryId', async () => {
+    const { item, store, sessions, engine } = mount({
+      item: { blocking: true },
+      sessions: { probe: { ok: true, agent: { name: 'agent-7' }, running: false, turnOpen: false } },
+    })
+    const first = await engine.reply(replyFor(item), 'req-1')
+    expect(first.outcome).toBe('recorded')
+    expect(first.delivery).toBeUndefined()
+    expect(store.answerWrites).toHaveLength(1)
+    expect(store.writes).toHaveLength(0)
+
+    const second = await engine.reply(replyFor(item), 'req-2')
+    expect(second.outcome).toBe('recorded')
+    expect(second.delivery).toBeUndefined()
+    expect(second.note).toBe(REPLY_NOTES.alreadyRecorded)
+    expect(store.answerWrites).toHaveLength(1)
+    expect(store.writes).toHaveLength(0)
+    expect(store.current().version).toBe(first.item.version)
+    expect(sessions.calls).toHaveLength(0)
   })
 
   it('refuses a second, different delivery once the item left the inbox', async () => {

@@ -155,6 +155,13 @@ export interface ReplyStorePort {
    * @throws on a version conflict so the route can map it to `conflict`.
    */
   recordAttempt(input: RecordAttemptInput): Promise<OpenItemRecord>
+  /**
+   * Record an answer on the item with no delivery attempt (a pure record):
+   * version check, the answered resolution carrying the delivery id, a pending
+   * acknowledgement and the next item state. No delivery is appended.
+   * @throws on a version conflict so the route can map it to `conflict`.
+   */
+  recordAnswer(input: RecordAnswerInput): Promise<OpenItemRecord>
 }
 
 /** One delivery attempt to persist. */
@@ -167,6 +174,17 @@ export interface RecordAttemptInput {
   readonly resolution?: Resolution
   /** Preserved for a message delivery that is still waiting for evidence. */
   readonly acknowledgement?: Acknowledgement
+}
+
+/** One answer to keep on the item with no delivery attempt. */
+export interface RecordAnswerInput {
+  readonly itemId: string
+  /** CAS token the user acted on. */
+  readonly expectedVersion: number
+  /** The identity the answer carries; a replay of this id is idempotent. */
+  readonly deliveryId: string
+  /** Exactly what the user submitted. */
+  readonly payload: ReplyPayload
 }
 
 /** The engine surface the route calls. */
@@ -195,6 +213,7 @@ export class ReplyEngineError extends Error {
       | 'session-archived'
       | 'agent-unavailable'
       | 'unknown-outcome'
+      | 'confirmation-required'
       | 'bad-request',
     options?: ErrorOptions,
   ) {

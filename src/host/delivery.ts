@@ -63,6 +63,7 @@ import type { ReplyRequest, ReplyValue } from '../shared/protocol'
 import {
   ReplyEngineError,
   type OutboundMessage,
+  type RecordAnswerInput,
   type RecordAttemptInput,
   type HostSettleRefusal,
   type ReplyCapabilities,
@@ -128,7 +129,7 @@ export interface ReplyPlanInput {
 export const REPLY_NOTES = {
   turnEnded: 'Saved. The agent will see this the next time it runs in that session.',
   idleUnconfirmed:
-    'Saved, not sent: that session is idle, and sending would start a turn. Confirm "Send and resume now" to deliver it.',
+    'Not sent: that session is idle, and sending would start a turn. Confirm "Send and resume now" to deliver it.',
   candidateUnconfirmed:
     'Saved, not sent: this item reaches the agent only as a message. Confirm "Send and resume now" to deliver it.',
   notRunning: 'Saved. That session is not running. Confirm "Send and resume now" to deliver it and spend a turn.',
@@ -317,13 +318,13 @@ export function createReplyEngine(deps: ReplyEngineDeps): ReplyEngine {
     return item.deliveries.find(entry => entry.deliveryId === delivery.deliveryId) ?? delivery
   }
 
-  /** Record the user's answer without sending it anywhere (tracks 1-2 and record-only). */
-  async function recordAnswer(
+  /** Record a settle the user's action already produced (tracks 1-2). */
+  async function recordSettle(
     request: ReplyRequest,
     payload: ReplyPayload,
     track: DeliveryTrack,
     note: string | undefined,
-    outcome: 'applied' | 'recorded',
+    outcome: 'applied',
   ): Promise<ReplyValue> {
     const at = now()
     const delivery: DeliveryRecord = {
@@ -348,6 +349,46 @@ export function createReplyEngine(deps: ReplyEngineDeps): ReplyEngine {
       item: written,
       delivery: recorded(written, delivery),
       outcome,
+      ...(note === undefined ? {} : { note }),
+    }
+  }
+
+  /**
+   * Keep the user's answer on the item with no delivery attempt.
+   *
+   * This is the pure record: no delivery track, no delivery evidence, and no
+   * channel claim. The answered resolution carries the delivery id, the item
+   * becomes awaiting with a pending acknowledgement, and the acknowledgement
+   * window remains the honest negative because no attempt exists for evidence
+   * to move.
+   */
+  async function recordWithoutDelivery(
+    request: ReplyRequest,
+    payload: ReplyPayload,
+    note: string | undefined,
+  ): Promise<ReplyValue> {
+    const input: RecordAnswerInput = {
+      itemId: request.itemId,
+      expectedVersion: request.expectedVersion,
+      deliveryId: request.deliveryId,
+      payload,
+    }
+    let written: OpenItemRecord
+    try {
+      written = await store.recordAnswer(input)
+    } catch (error) {
+      if (isItemMoved(error)) {
+        throw new ReplyEngineError(
+          `open item "${request.itemId}" changed while this reply was recorded; re-read it`,
+          'conflict',
+          { cause: error },
+        )
+      }
+      throw error
+    }
+    return {
+      item: written,
+      outcome: 'recorded',
       ...(note === undefined ? {} : { note }),
     }
   }
@@ -418,7 +459,7 @@ export function createReplyEngine(deps: ReplyEngineDeps): ReplyEngine {
     // The plan only chooses this track when both are present; the guard keeps a
     // late service unmount from sending a message the user did not ask for.
     if (callId === undefined || settle === undefined) {
-      return recordAnswer(request, payload, 'host-settle', REPLY_NOTES.hostSettle, 'recorded')
+      return recordWithoutDelivery(request, payload, REPLY_NOTES.hostSettle)
     }
     let result: Awaited<ReturnType<NonNullable<SessionBridge['hostSettle']>>>
     try {
@@ -432,7 +473,7 @@ export function createReplyEngine(deps: ReplyEngineDeps): ReplyEngine {
       void cause
     }
     if (result.ok) {
-      return recordAnswer(request, payload, 'host-settle', REPLY_NOTES.hostSettled, 'applied')
+      return recordSettle(request, payload, 'host-settle', REPLY_NOTES.hostSettled, 'applied')
     }
     const refusal = HOST_SETTLE_REFUSAL[result.reason]
     await persistFailure(request, payload, 'host-settle', refusal.failure, refusal.message)
@@ -528,9 +569,14 @@ export function createReplyEngine(deps: ReplyEngineDeps): ReplyEngine {
           )
         }
       }
-      // Guard 3: a repeated deliveryId returns its recorded attempt.
+      // Guard 3: a repeated deliveryId returns its recorded attempt. A pure
+      // record has no attempt, so its answered resolution carries the identity
+      // instead and a replay returns the recorded outcome, never a second record.
       const duplicate = item.deliveries.find(entry => entry.deliveryId === request.deliveryId)
       if (duplicate !== undefined) return duplicateResult(item, duplicate)
+      if (hasRecordedAnswer(item, request.deliveryId)) {
+        return { item, outcome: 'recorded', note: REPLY_NOTES.alreadyRecorded }
+      }
       if (item.state !== 'open') {
         throw new ReplyEngineError(
           `open item "${request.itemId}" is ${item.state}, not open`,
@@ -578,7 +624,7 @@ export function createReplyEngine(deps: ReplyEngineDeps): ReplyEngine {
             'conflict',
           )
         }
-        return recordAnswer(request, payload, 'client-settle', undefined, 'applied')
+        return recordSettle(request, payload, 'client-settle', undefined, 'applied')
       }
       const messagePayload = messagePayloadOf(payload)
 
@@ -595,6 +641,13 @@ export function createReplyEngine(deps: ReplyEngineDeps): ReplyEngine {
       let plan = planReply({ ...planInput, session: sessionProbe(probe) })
       let agent: unknown = probe.ok ? probe.agent : undefined
 
+      // An explicit send the user did not confirm is refused before anything is
+      // persisted or any session action happens: a retry with the same delivery
+      // id after confirming follows the normal follow-up path.
+      if (plan.kind === 'record' && plan.reason === 'idle-unconfirmed') {
+        throw new ReplyEngineError(REPLY_NOTES.idleUnconfirmed, 'confirmation-required')
+      }
+
       // A follow-up opens a turn and a host settle needs a live root Agent;
       // both may resume a cold session, and only a confirmed request may.
       const wantsWake = plan.kind === 'host-settle'
@@ -610,7 +663,7 @@ export function createReplyEngine(deps: ReplyEngineDeps): ReplyEngine {
 
       switch (plan.kind) {
         case 'client-settle':
-          return recordAnswer(request, payload, 'client-settle', undefined, 'applied')
+          return recordSettle(request, payload, 'client-settle', undefined, 'applied')
         case 'host-settle':
           if (agent === undefined) {
             throw new ReplyEngineError(
@@ -631,7 +684,7 @@ export function createReplyEngine(deps: ReplyEngineDeps): ReplyEngine {
               'bad-request',
             )
           }
-          return recordAnswer(request, payload, 'host-settle', plan.note, 'recorded')
+          return recordWithoutDelivery(request, payload, plan.note)
         case 'send':
           if (agent === undefined) {
             throw new ReplyEngineError(
@@ -700,6 +753,19 @@ function duplicateResult(item: OpenItemRecord, delivery: DeliveryRecord): ReplyV
     outcome: delivery.state === 'settled' ? 'applied' : 'sent',
     note: REPLY_NOTES.alreadyRecorded,
   }
+}
+
+/**
+ * Whether the item's durable answered resolution already carries this delivery
+ * id (a pure record has no delivery attempt).
+ * @param item - current item.
+ * @param deliveryId - delivery id to look for.
+ * @returns true when this answer was already recorded.
+ */
+function hasRecordedAnswer(item: OpenItemRecord, deliveryId: string): boolean {
+  if (item.resolution?.kind === 'answered' && item.resolution.deliveryId === deliveryId) return true
+  return item.resolutionLog?.some(entry =>
+    entry.kind === 'answered' && entry.deliveryId === deliveryId) === true
 }
 
 /**

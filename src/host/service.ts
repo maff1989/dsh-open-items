@@ -14,7 +14,7 @@
 import { Service, type Context } from '@deepseek-ai/cordis'
 
 import type { CaptureEvidence, CaptureSink, DerivedItemDraft } from './capture-contract'
-import type { RecordAttemptInput, ReplyStorePort } from './delivery-contract'
+import type { RecordAnswerInput, RecordAttemptInput, ReplyStorePort } from './delivery-contract'
 import { OpenItemsStore, type AuthoredItemInput, type CreateRecordResult, type ResolvedStoreLimits, type SweepReport } from './store'
 import { buildRegister, buildSnapshot, countSummary, matchingCount, type RegisterProjection, type ViewOptions } from './view'
 import {
@@ -99,6 +99,16 @@ export class OpenItemsService extends Service implements CaptureSink, ReplyStore
    */
   recordAttempt(input: RecordAttemptInput): Promise<OpenItemRecord> {
     return this.store.recordAttempt(input)
+  }
+
+  /**
+   * Record an answer on the item with no delivery attempt (the reply engine's
+   * store port for a pure record).
+   * @param input - answer coordinates and payload.
+   * @returns the written record, or the existing one for a replayed answer.
+   */
+  recordAnswer(input: RecordAnswerInput): Promise<OpenItemRecord> {
+    return this.store.recordAnswer(input)
   }
 
   /** Record schema version (for `hello`). */
@@ -483,6 +493,10 @@ export class OpenItemsService extends Service implements CaptureSink, ReplyStore
       if (record.deletedAt !== undefined) return false
       if (record.state !== 'awaiting') return false
       if (record.acknowledgement?.state !== 'pending') return false
+      // Only a non-failed delivery attempt can be acknowledged: a pure record
+      // produced no attempt, so no session evidence can prove it was acted on.
+      // The acknowledgement window remains its honest negative.
+      if (!record.deliveries.some(delivery => delivery.state !== 'failed')) return false
       if (record.source.sessionId !== entry.sessionId) return false
       if (entry.artifactId === undefined) return true
       return record.dedupeKey.endsWith(`|${entry.sessionId}|${entry.artifactId}`)

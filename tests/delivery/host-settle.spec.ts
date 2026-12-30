@@ -65,9 +65,11 @@ describe('track 2 admission', () => {
 
     expect(result.outcome).toBe('applied')
     expect(result.note).toBe(REPLY_NOTES.hostSettled)
-    expect(result.delivery.track).toBe('host-settle')
-    expect(result.delivery.state).toBe('settled')
-    expect(result.delivery.payload).toEqual({ type: 'option', option: 'Yes' })
+    expect(result.delivery).toMatchObject({
+      track: 'host-settle',
+      state: 'settled',
+      payload: { type: 'option', option: 'Yes' },
+    })
     expect(result.item.state).toBe('awaiting')
     expect(result.item.resolution).toMatchObject({
       kind: 'answered',
@@ -92,7 +94,7 @@ describe('track 2 admission', () => {
       payload: { type: 'text', text: 'only if the tests pass' },
     }), 'req-1')
     expect(result.outcome).toBe('applied')
-    expect(result.delivery.payload).toEqual({ type: 'text', text: 'only if the tests pass' })
+    expect(result.delivery?.payload).toEqual({ type: 'text', text: 'only if the tests pass' })
   })
 
   it('degrades to a record when the Host does not advertise track 2', async () => {
@@ -100,7 +102,7 @@ describe('track 2 admission', () => {
     const result = await engine.reply(hostSettleRequest(item), 'req-1')
     expect(result.outcome).toBe('recorded')
     expect(result.note).toBe(REPLY_NOTES.hostSettle)
-    expect(result.delivery.track).toBe('host-settle')
+    expect(result.delivery).toBeUndefined()
     expect(sessions.hostSettleCalls).toHaveLength(0)
   })
 
@@ -158,6 +160,7 @@ describe('track 2 admission', () => {
     })
     const result = await engine.reply(hostSettleRequest(item, { confirmedWake: false }), 'req-1')
     expect(result.outcome).toBe('recorded')
+    expect(result.delivery).toBeUndefined()
     expect(sessions.resumes).toBe(0)
     expect(sessions.hostSettleCalls).toHaveLength(0)
   })
