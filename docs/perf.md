@@ -27,9 +27,9 @@ hermetic guard and it passed (no new per-operation numbers recorded). The read-p
 below is the last recorded per-operation snapshot (rc1); the rc2 guard re-ran
 against the same budgets and passed. Full gate record: [`../VERIFY.md`](../VERIFY.md).
 
-The compatibility pass for DSH `0.4.0-rc.2` on Node v24.22.3 (2026-12-29) re-ran the
-same guard and passed: **15,043 events/s**, projected **6.5 s** of fold for the
-recorded corpus. The read path at the resolution cap measured p95 **2.18 ms**
+The `0.1.0-rc.4` compatibility pass for DSH `0.4.0-rc.2` on Node v24.22.3
+(2026-12-29) re-ran the same guard and passed: **15,043 events/s**, projected
+**6.5 s** of fold for the recorded corpus. The read path at the resolution cap measured p95 **2.18 ms**
 (snapshot), **2.12 ms** (resolved page) and **0.44 ms** (register page). These are
 one-run numbers on the shared container; the budgets are unchanged.
 

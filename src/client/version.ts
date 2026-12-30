@@ -7,4 +7,4 @@
  * carry a plugin version yet (protocol v1), which is why this is the only
  * client-side source of truth.
  */
-export const PLUGIN_VERSION = '0.1.0-rc.3'
+export const PLUGIN_VERSION = '0.1.0-rc.4'

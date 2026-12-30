@@ -2,10 +2,10 @@
 
 **One place for the decisions waiting on you.** A DeepSeek Harness plugin that keeps a durable register of the decisions, approvals, questions and blockers an agent session leaves open — so you can answer them from one place, days later, without reopening the chat.
 
-> **Status:** `0.1.0-rc.3` — release candidate, pre-1.0 · DeepSeek Harness `^0.4.0-rc.2` · Node.js `^24.22.3 || >=26.13.1` · MIT.
+> **Status:** `0.1.0-rc.4` — release candidate, pre-1.0 · DeepSeek Harness `^0.4.0-rc.2` · Node.js `^24.22.3 || >=26.13.1` · MIT.
 > Local-first: items live under your `DSH_HOME`, never in the Session log, and nothing leaves the machine unless you configure and opt in to model-assisted extraction.
 >
-> **Unreleased updates:** the pointer seats, session-header entry and current-chat panel described below, plus the DSH `0.4.0-rc.2` / Node 24.22.3 / React 19 compatibility update, are recorded under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md). The package version stays `0.1.0-rc.3`; no new release or tag has been cut.
+> **Version `0.1.0-rc.4`:** this build ships the pointer seats, session-header entry and current-chat panel described below, plus the DSH `0.4.0-rc.2` / Node 24.22.3 / React 19 compatibility update recorded under `[0.1.0-rc.4]` in [CHANGELOG.md](CHANGELOG.md).
 
 ## Why this exists
 
@@ -151,7 +151,7 @@ User preferences are the three settings questions described in [Using it](#using
 
 ## Current limitations
 
-- **Release candidate.** This is `0.1.0-rc.3`, pre-1.0: the version and the durable formats may change, and the package is installed from a checkout rather than npm.
+- **Release candidate.** This is `0.1.0-rc.4`, pre-1.0: the version and the durable formats may change, and the package is installed from a checkout rather than npm.
 - **Prose capture is a heuristic.** It reads only the agent's final message of a turn (a trailing ask section, or a strict single-ask fallback). It can miss decisions — asks inside nested lists, tables or other structure are not parsed — and its guessed kind can be wrong, which is why it produces suggestions you confirm rather than items. It is bounded to a few suggestions per turn and a small open set per session.
 - **The unfinished-plan aggregate is coarse:** one suggestion per session, not per task, and it closes only when the whole plan is completed.
 - **Team-task capture is disabled:** no task items are detected from session events until its liveness gate is redesigned (an agent can still declare one explicitly).

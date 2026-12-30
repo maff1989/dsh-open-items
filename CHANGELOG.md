@@ -1,12 +1,16 @@
-## [Unreleased]
+## [0.1.0-rc.4] — 2026-12-29
+
+**DSH 0.4.0-rc.2 compatibility release.** This version ships the in-session pointer
+seats and current-chat panel, and moves the plugin to DSH 0.4.0-rc.2, Node.js
+`^24.22.3 || >=26.13.1` and React 19. Both sections below are the release record;
+`VERIFY.md` §12 carries the compatibility evidence.
 
 ### DSH 0.4.0-rc.2, Node 24.22.3 and React 19 compatibility
 
 - **Runtime target.** `engines.dsh` is now `^0.4.0-rc.2` and `engines.node` is
   `^24.22.3 || >=26.13.1`. All 27 DSH peer and development pins are `0.4.0-rc.2`,
   Cordis and Schemastery move to `~4.3.0` / `~3.21.0`, and the browser half moves
-  to React 19. The package version remains `0.1.0-rc.3`; no release or tag has
-  been cut.
+  to React 19.
 - **Workspace identity.** Current workspace records expose `id` and
   `defaultEnvironmentId` instead of `workspaceId` and `path`. The resolver reads
   the directory through the registry's `environments.mainDirectory()` and keeps

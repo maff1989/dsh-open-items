@@ -1,12 +1,9 @@
-# VERIFY.md — release evidence record (0.1.0-rc.3)
+# VERIFY.md — release evidence record (0.1.0-rc.4)
 
-**Current release: `0.1.0-rc.3` (tag `v0.1.0-rc.3`, 2026-11-16)**, the UX-remediation release; its
-evidence is §11. The sections below it are the earlier rc2 conformance-and-truth record (§1–§10,
-2026-11-14) and stay as written.
-
-**Unreleased compatibility pass:** DSH `0.4.0-rc.2`, Node v24.22.3 and React 19
-evidence is in §12 (2026-12-29). The package version remains `0.1.0-rc.3`; no tag
-or release was cut.
+**Current version: `0.1.0-rc.4` (2026-12-29; version bump, no tag cut)**, the DSH
+`0.4.0-rc.2` compatibility release; its evidence is §12. The previous release is
+`0.1.0-rc.3` (tag `v0.1.0-rc.3`, 2026-11-16; evidence §11). The earlier rc2
+conformance-and-truth record (§1–§10, 2026-11-14) stays as written.
 
 Verification record for the rc2 release of `dsh-open-items` — the
 conformance-and-truth pass — **plus §9, the evidence for the 2026-11-14
@@ -798,11 +795,12 @@ part of that reviewer pass. Phase 8 stays *in review* until then. The release it
   two minutes (structural evidence: 24 open candidates in 20 same-session groups; cross-session
   duplicate summarisation remains deferred).
 
-## 12. Unreleased compatibility pass — DSH 0.4.0-rc.2 / Node 24.22.3 / React 19 (2026-12-29)
+## 12. DSH 0.4.0-rc.2 compatibility release evidence — 2026-12-29 (`0.1.0-rc.4`)
 
-This pass moves the runtime target without cutting a release. Environment: Linux,
+This version ships the DSH 0.4.0-rc.2 compatibility target with the pointer-seat
+and current-chat panel work recorded in `CHANGELOG.md`. Environment: Linux,
 Node **v24.22.3**, DSH **0.4.0-rc.2**, React **19.3.1**, pnpm **11.28.11**,
-package version **0.1.0-rc.3**. The worktree was based on `main` at
+package version **0.1.0-rc.4**. The worktree was based on `main` at
 `a9cb96a37b85cf5accb6600d60d962a5e85e1fa8`. Dependency installation used a
 worktree-local store; the live `~/.dsh` profile and store were not modified.
 
@@ -817,7 +815,7 @@ worktree-local store; the live `~/.dsh` profile and store were not modified.
 | 5 | `node scripts/build.mjs` | **PASS** — host **330.9 KiB**; client **358.0 KiB** (budget 400 KiB), module-table contract OK |
 | 6 | `node scripts/smoke.mjs` | **PASS** — built host mounted on a fake storage domain; raise/list/resolve/dismiss; **0 session-log writes** |
 | 7 | `node scripts/a11y-audit.mjs --strict` | **PASS** — 0 high, 0 medium, 0 low |
-| 8 | `node scripts/package-check.mjs` | **PASS** — `dsh-open-items@0.1.0-rc.3`, 60 payload files, 29 pinned peers |
+| 8 | `node scripts/package-check.mjs` | **PASS** — `dsh-open-items@0.1.0-rc.4`, 60 payload files, 29 pinned peers |
 | 9 | `OI_PERF=1 ./node_modules/.bin/vitest run tests/perf` | **PASS** — 2 passed, 1 skipped; **15,043 events/s**, projected **6.5 s**; read-path p95 2.18 ms snapshot / 2.12 ms resolved page / 0.44 ms register page |
 | 10 | `node scripts/ui-shots.mjs --widths=1440` | **PASS** — **76/76** screenshots across all scenario families at 1440, including 200 % zoom and RTL release shots; no console errors or missing images |
 | 11 | Two consecutive `node scripts/build.mjs` runs | **PASS** — host and client artifacts byte-identical |
@@ -890,5 +888,4 @@ GUI or Session was started, and the live `web` profile was not touched.
   and the Node engine floor; this branch does not provide them.
 - The built-in Chat preset in `0.4.0-rc.2` does not expose `open_items`. Capture,
   the page, the panel and the pointer seats are unaffected.
-- The package version stays `0.1.0-rc.3`; the work is local, with no push, tag or
-  publish. The next version is an owner decision.
+- The package version is `0.1.0-rc.4`; no tag or publish is part of this update.

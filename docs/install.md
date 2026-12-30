@@ -1,21 +1,19 @@
 # Installing Open Items into a DSH profile
 
-This guide covers the **rc3** package, version **`0.1.0-rc.3`** (tag
-**`v0.1.0-rc.3`**, 2026-11-16) — the UX-remediation release — installed in the
-`web` profile (the `dev` profile carries an older line). Gates, numbers and the
-live storage-domain check are in [`../VERIFY.md`](../VERIFY.md) (§11 for the
-remediation release). Previous baselines: rc2 (`0.1.0-rc.2`, tag `v0.1.0-rc.2`,
-2026-11-14 owner re-tag) and rc1 (`v0.1.0-rc.1`).
+This guide covers the **rc4** package, version **`0.1.0-rc.4`** (2026-12-29) —
+the DSH 0.4.0-rc.2 compatibility release — installed in the `web` profile (the
+`dev` profile carries an older line). Gates, numbers and the live storage-domain
+check are in [`../VERIFY.md`](../VERIFY.md) (§12 for this release; §11 for the
+previous rc3 remediation release). Previous baselines: rc3 (`0.1.0-rc.3`, tag
+`v0.1.0-rc.3`, 2026-11-16), rc2 (`0.1.0-rc.2`, tag `v0.1.0-rc.2`, 2026-11-14
+owner re-tag) and rc1 (`v0.1.0-rc.1`).
 
-> **Follow-up behavior:** The pointer seats, session-header entry and current-chat panel
-> described below are part of the unreleased follow-up recorded in `CHANGELOG.md` under
-> `[Unreleased]`; the install steps and package format are unchanged from rc.3. The rc.3
-> release record in `VERIFY.md` describes the surfaces as they were at that release.
->
-> **Unreleased runtime compatibility:** the same build targets DeepSeek Harness
-> `0.4.0-rc.2`, Node.js `^24.22.3 || >=26.13.1` and React 19. It is target-only (no
-> 0.2.2 dual support), and the package version remains `0.1.0-rc.3` until the release
-> owner chooses a new version. No release, tag or publish is part of this update.
+> **This version:** the pointer seats, session-header entry and current-chat panel
+> described below ship in `0.1.0-rc.4` with the DSH `0.4.0-rc.2`, Node.js
+> `^24.22.3 || >=26.13.1` and React 19 target. The target is DSH-only (no 0.2.2
+> dual support), and the install steps and package format are unchanged from rc.3.
+> The rc.3 release record in `VERIFY.md` §11 describes the surfaces as they were at
+> that release.
 
 Shipped in rc2: durable store, capture folds + bounded backfill (live drive now
 root-only, workspace-stamped with a cursor-coverage watermark), the exact Fetch
@@ -28,7 +26,7 @@ when the Host mounts `userQuestions`), delete-forever, deterministic export, and
 the DSH page/style conformance (theme typography, content cards, Plugins-page
 shell, shipped primitives, green static style audit).
 
-**The unreleased remediation build adds:** the strict **prose candidate gate**
+**The rc3 remediation build adds:** the strict **prose candidate gate**
 (final-turn assistant text; candidates are never "Needs you" until confirmed),
 the **`todo_write` abandonment aggregate**, candidate **promote/suppress**
 controls, the **opt-in model nudge** and its **Open items capture** settings page,
@@ -39,7 +37,7 @@ activation replays each session's log once (fold version 2 — this is what
 surfaces the historical prose/todo candidates) and runs the one-time
 `team/task:alerts-disabled` retirement of the existing false task rows.
 
-**The round-2 addendum (same unreleased build) adds:** a **durable backfill
+**The round-2 addendum (same rc3 build) adds:** a **durable backfill
 report** (persisted in the `open_items` storage domain and surfaced as
 `hello.capture.lastBackfill`, so the last pass survives restarts) and
 **opt-in, deployment-configured model-assisted extraction** — a third Settings
@@ -405,7 +403,7 @@ closer because it was never retried), while the live runtime over 49 root
 sessions reports 3 open items at its snapshot. Do not read "invariants clean"
 into the artifact; the split is documented and aligning the harness to the
 logical read is deferred. The release evidence record
-([`../VERIFY.md`](../VERIFY.md)) is the authority for the release numbers. **Remediation final numbers (unreleased build, round-2 snapshot):** 142
+([`../VERIFY.md`](../VERIFY.md)) is the authority for the release numbers. **Remediation final numbers (rc3 build, round-2 snapshot):** 142
 files / 131,690 events → **1 structural item open at log end** (the same blocked
 approval) + **18 open candidates** (11 prose, 7 todo; raised 77 / closed 58 /
 closures 89), root-only 0, todo-derived needs-you 0, unclassified 0, fold errors

@@ -8,16 +8,16 @@ the package cannot write `~/.dsh`, so the install step is a documented handoff
 
 ## Versioning
 
-- `package.json` `version` is the release version (semver). **Current release: `0.1.0-rc.3` (tag `v0.1.0-rc.3`, 2026-11-16)** — the UX-remediation release (phases 0–8); evidence in [`VERIFY.md`](../VERIFY.md) §11. Previous baselines: `0.1.0-rc.2` (tag `v0.1.0-rc.2`, 2026-11-14 owner re-tag; conformance-and-truth release) and `0.1.0-rc.1` (tag `v0.1.0-rc.1`). Do not re-point a published tag without an owner decision.
+- `package.json` `version` is the release version (semver). **Current version: `0.1.0-rc.4` (2026-12-29; version bump, no tag cut)** — the DSH 0.4.0-rc.2 compatibility release; evidence in [`VERIFY.md`](../VERIFY.md) §12. The previous release is `0.1.0-rc.3` (tag `v0.1.0-rc.3`, 2026-11-16; UX remediation, evidence §11); earlier baselines: `0.1.0-rc.2` (tag `v0.1.0-rc.2`, 2026-11-14 owner re-tag; conformance-and-truth release) and `0.1.0-rc.1` (tag `v0.1.0-rc.1`). Do not re-point a published tag without an owner decision.
 - **UX-remediation release (`0.1.0-rc.3`, 2026-11-16):** phases 0–8 (triage page, in-session raise card and panel digest, Review/deferral, History/export, consent page) are recorded under `CHANGELOG.md` `[0.1.0-rc.3]` and evidenced in `VERIFY.md` §11. It ships built `lib/` to the linked profile and needs one app restart. The earlier founding-goal build (D1–D6) was tagged **v0.1.0-rc.2**; do not re-point it.
-- **Round-2 addendum (same unreleased build):** a durable backfill report (`meta` key `backfill`; no domain bump) and **opt-in, deployment-configured model-assisted extraction**. Extraction is **off by default**; it cannot run unless the deployment sets both `extractionProvider` and `extractionModel` **and** the user enables the Settings toggle. With either missing, nothing leaves the machine. It was **not exercised against a live provider** in this work, so do not describe it as validated end-to-end. Config keys/defaults/bounds are in [`install.md`](install.md) §1 and the plugin README config table; privacy/egress is in [consent-and-egress.md](contexts/model-contract/specs/consent-and-egress.md) and `VERIFY.md` §9.
-- **Unreleased runtime compatibility update:** the build targets DSH `0.4.0-rc.2`
-  only (`engines.dsh: ^0.4.0-rc.2`), Node.js `^24.22.3 || >=26.13.1`, Cordis
-  `~4.3.0`, Schemastery `~3.21.0`, all DSH peer/development pins at `0.4.0-rc.2`,
-  and React 19. It is not dual-supported on the 0.2.2 line. The package version
-  stays `0.1.0-rc.3` and no tag has been cut; the next version bump remains an
-  owner decision. The compatibility verification is recorded in
-  [`VERIFY.md`](../VERIFY.md) §12.
+- **Round-2 addendum (same rc3 build):** a durable backfill report (`meta` key `backfill`; no domain bump) and **opt-in, deployment-configured model-assisted extraction**. Extraction is **off by default**; it cannot run unless the deployment sets both `extractionProvider` and `extractionModel` **and** the user enables the Settings toggle. With either missing, nothing leaves the machine. It was **not exercised against a live provider** in this work, so do not describe it as validated end-to-end. Config keys/defaults/bounds are in [`install.md`](install.md) §1 and the plugin README config table; privacy/egress is in [consent-and-egress.md](contexts/model-contract/specs/consent-and-egress.md) and `VERIFY.md` §9.
+- **DSH 0.4.0-rc.2 compatibility release (`0.1.0-rc.4`, 2026-12-29):** the build
+  targets DSH `0.4.0-rc.2` only (`engines.dsh: ^0.4.0-rc.2`), Node.js
+  `^24.22.3 || >=26.13.1`, Cordis `~4.3.0`, Schemastery `~3.21.0`, all DSH
+  peer/development pins at `0.4.0-rc.2`, and React 19. It ships the pointer-seat
+  and current-chat panel follow-up recorded under `CHANGELOG.md`
+  `[0.1.0-rc.4]`. It is not dual-supported on the 0.2.2 line. Version `0.1.0-rc.4`
+  is merged and pushed without a tag or publish. Evidence: `VERIFY.md` §12.
 - `src/client/version.ts` `PLUGIN_VERSION` is stamped into deterministic export
   headers and **must equal** the package version.
 - `CHANGELOG.md` must carry a section for the version.
@@ -91,7 +91,7 @@ Also confirm the docs still match the build:
 5. Rebuild: `node scripts/build.mjs`.
 6. Run the whole pre-release checklist above.
 7. Commit, then tag `v<x.y.z>` on the release commit (pre-release strings keep
-   the form `v0.1.0-rc.3`; the tags are `v0.1.0-rc.1`, `v0.1.0-rc.2` and
+   the form `v0.1.0-rc.4`; the existing tags are `v0.1.0-rc.1`, `v0.1.0-rc.2` and
    `v0.1.0-rc.3` — do not reuse or force-move a tag), no merge/rebase of in-flight branches; the
    release is cut from `main` after the release owner merges the remaining
    packages and re-runs the checklist.
@@ -174,7 +174,7 @@ README.md               shipped feature set and limitations
 CHANGELOG.md            this release's notes
 LICENSE                 MIT
 docs/                   install, release, perf, a11y, session-log policy, client foundation
-VERIFY.md               release evidence record (rc3 §11: remediation gate ladder; rc2 §1–§10)
+VERIFY.md               release evidence record (rc4 §12: DSH 0.4.0-rc.2 compatibility; rc3 §11; rc2 §1–§10)
 ```
 
 `tests/acceptance/last-run.json` is local output and must never ship; the
