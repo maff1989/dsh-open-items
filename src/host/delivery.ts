@@ -127,16 +127,15 @@ export interface ReplyPlanInput {
 
 /** Honest copy for every recorded/sent outcome. One home, asserted by tests. */
 export const REPLY_NOTES = {
-  turnEnded: 'Saved. The agent will see this the next time it runs in that session.',
+  turnEnded: 'Saved on the item, not sent. The agent has not been sent this answer.',
   idleUnconfirmed:
     'Not sent: that session is idle, and sending would start a turn. Confirm "Send and resume now" to deliver it.',
-  candidateUnconfirmed:
-    'Saved, not sent: this item reaches the agent only as a message. Confirm "Send and resume now" to deliver it.',
-  notRunning: 'Saved. That session is not running. Confirm "Send and resume now" to deliver it and spend a turn.',
+  candidateUnconfirmed: 'Saved on the item, not sent. This item reaches the agent only as a message.',
+  notRunning: 'Saved on the item, not sent. That session is not running, so the agent has not been sent the answer.',
   advisory: 'Recorded. The agent has already moved past this, so it is not interrupted; the answer stays on the item.',
   hostSettled: 'Answer applied. The question is settled and the agent continues.',
   hostSettle:
-    'Saved. This Host cannot settle the ask in place, so the answer is recorded for the agent to read on its next run.',
+    'Saved on the item, not sent. This Host cannot settle the ask in place, so the agent has not been sent the answer.',
   hostSettleDowngraded:
     'This Host cannot settle the ask in place; the answer was steered into the running turn instead.',
   sentSteer: 'The agent will see this at its next step.',

@@ -251,6 +251,22 @@ describe('planReply matrix', () => {
     }))
     expect(advisoryNote.kind === 'record' ? advisoryNote.note : '').toBe(REPLY_NOTES.advisory)
   })
+
+  it('says a record was saved on the item and not sent, with no post-record confirmation instruction', () => {
+    const recordNotes = {
+      turnEnded: REPLY_NOTES.turnEnded,
+      notRunning: REPLY_NOTES.notRunning,
+      candidateUnconfirmed: REPLY_NOTES.candidateUnconfirmed,
+      hostSettle: REPLY_NOTES.hostSettle,
+    }
+    for (const [name, note] of Object.entries(recordNotes)) {
+      expect(note, name).toContain('Saved on the item, not sent.')
+      expect(note, name).not.toContain('Send and resume now')
+      expect(note, name).not.toContain('will see')
+    }
+    // The wake refusal still carries the explicit confirmation instruction.
+    expect(REPLY_NOTES.idleUnconfirmed).toContain('Send and resume now')
+  })
 })
 
 describe('outboundMessage', () => {
