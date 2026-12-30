@@ -1,57 +1,40 @@
 /**
- * Pure derivations behind the session digest: what the panel shows, which of it
- * the panel may answer, and what each row's control is.
+ * Pure derivations behind the current-chat panel.
  *
  * React-free and transport-free so the rules are unit-testable. The panel
  * renders only what these functions return; no component re-derives a rule.
  *
- * Rules (UI.md §7.2-§7.3, DESIGN.md §5.9, Phase 5 S6):
- * - Needs you = the page's one predicate (`isNeedsYou`): structural severity 1|2
- *   in `open`/`stale`. Candidates (tier `candidate`) are not rows here — the
- *   digest shows them as the Review hand-off, so the page owns the decision.
- * - Waiting on the agent = `awaiting` (answered, not yet acknowledged). It is
- *   its own band, never counted as "open in this chat".
- * - History = the register page (active resolutions), newest first; the panel
- *   never renders archived rows.
- * - Snoozed items are deliberately absent: the panel is "what this chat still
- *   owes me", and a snoozed item is one the reader deferred (the page owns it).
- * - Only an item raised by the `open_items` tool is answerable in the panel. A
- *   live harness ask (approval/question/plan review) is hand-off only: the panel
- *   never renders a second Allow/Deny surface for it.
+ * The panel is a view of one chat: Needs-you cards use the same predicate as
+ * the inbox page (structural, severity 1 or 2, open or stale), and the one
+ * Waiting-on-the-agent line counts `awaiting` records. Candidates, snoozed
+ * records, resolved history and FYI notes are the page's surfaces, never this
+ * panel's.
+ *
+ * Only an item raised by the `open_items` tool is answerable here. A live
+ * harness ask (approval, question or plan review) is hand-off only: the panel
+ * never renders a second Allow/Deny surface for it.
  *
  * @module dsh-open-items/client/ui/panel/derive
  */
 import type { OpenItemRecord, ReplyDescriptor } from '../../../shared/schema'
-import { compareItems, isCandidate, isNeedsYou, isResolved } from '../../derive/inbox-view'
+import { compareItems, isNeedsYou } from '../../derive/inbox-view'
 
-export { isResolved }
-
-/** What a row is allowed to do, from the non-duplication rule. */
+/** What a card is allowed to do, from the non-duplication rule. */
 export type PanelControl = 'answerable' | 'handoff' | 'readonly'
 
-/** The control model a row renders inside its action line. */
+/** The control model a card renders inside its answer surface. */
 export type PanelChoice =
   | { readonly kind: 'approval' }
   | { readonly kind: 'options'; readonly options: readonly string[] }
   | { readonly kind: 'text' }
   | { readonly kind: 'none' }
 
-/** Rows the digest renders per band before it offers "Show more". */
-export const PANEL_ROW_LIMIT = 5
-/** Rows one "Show more" click adds to each band. */
-export const PANEL_ROW_STEP = 5
-
-/** Maximum resolved rows shown inside the collapsed History disclosure. */
-export const PANEL_RESOLVED_LIMIT = 5
-
 /** Kinds a shipped harness surface can own (hand-off only in the panel). */
 const SHIPPED_ASK_KINDS: readonly OpenItemRecord['kind'][] = ['approval', 'question', 'plan-review']
 
 /**
  * An item still waiting on the user, using the page's one strict meaning:
- * structural severity 1|2 in open/stale. Candidates and severity-3 FYI items
- * are excluded so the panel and the page never show different numbers under the
- * same words; the page owns the Review and FYI surfaces.
+ * structural severity 1 or 2 in open/stale.
  * @param item - the durable record.
  * @returns true when the item is "needs you" by the shared predicate.
  */
@@ -66,12 +49,11 @@ export function isWaitingItem(item: OpenItemRecord): boolean {
 
 /**
  * Whether the `open_items` tool raised this item and it therefore has its own
- * in-session card (DESIGN §5.9 non-duplication table).
+ * in-session card.
  *
- * Detection source is authoritative, not `source.callId`: a *shipped* question
+ * Detection source is authoritative, not `source.callId`: a shipped question
  * also carries its tool `callId`, and that is exactly the item the panel must
- * hand off rather than answer (the tool raise path stamps `detectedBy: ['tool']`
- * — `src/host/store.ts`, `src/host/tools.ts`).
+ * hand off rather than answer.
  * @param item - the durable record.
  * @returns true when the tool owns the answer surface.
  */
@@ -81,15 +63,14 @@ export function isToolRaised(item: OpenItemRecord): boolean {
 
 /**
  * Whether this is a live harness ask whose answer surface is the shipped card
- * in the chat (so the panel must not render its own answer control).
+ * in the chat, so the panel must not render its own answer control.
  *
  * The kind check is not restricted to `blocking`: a harness-owned approval,
  * question or plan the reader can see is still answered in its own card, and
- * the panel's job is only to point at it. A record that names an `approvalId` is
- * a mirror of a live harness request even when a detector merged into it, so it
- * stays hand-off only.
+ * the panel's job is only to point at it. A record that names an `approvalId`
+ * is a mirror of a live harness request even when a detector merged into it.
  * @param item - the durable record.
- * @returns true when the row is hand-off only.
+ * @returns true when the card is hand-off only.
  */
 export function isHandoffOnly(item: OpenItemRecord): boolean {
   if (!SHIPPED_ASK_KINDS.includes(item.kind)) return false
@@ -97,19 +78,18 @@ export function isHandoffOnly(item: OpenItemRecord): boolean {
 }
 
 /**
- * The control model of one row.
+ * The control model of one card.
  * @param item - the durable record.
- * @returns the row's allowed action class.
+ * @returns the card's allowed action class.
  */
 export function panelControlOf(item: OpenItemRecord): PanelControl {
   if (!isOpenItem(item)) return 'readonly'
-  if (item.tier === 'candidate') return 'readonly'
   if (isHandoffOnly(item)) return 'handoff'
   if (isToolRaised(item)) {
     const descriptor = replyDescriptorOf(item)
     if (descriptor === undefined) return 'readonly'
     // A descriptor this panel cannot render (for example a task action the page
-    // owns) is not a dead Answer control: it stays a read-only row.
+    // owns) is not a dead Answer control: it stays a read-only card.
     return choiceOfDescriptor(item, descriptor).kind === 'none' ? 'readonly' : 'answerable'
   }
   return 'readonly'
@@ -141,12 +121,12 @@ function choiceOfDescriptor(item: OpenItemRecord, descriptor: ReplyDescriptor): 
 }
 
 /**
- * The control model a row renders.
+ * The choice model a card renders.
  * @param item - the durable record.
- * @returns the choice model (never for a non-answerable row).
+ * @returns the choice model (never for a non-answerable record).
  */
 export function choiceModelOf(item: OpenItemRecord): PanelChoice {
-  if (!isOpenItem(item) || item.tier === 'candidate' || isHandoffOnly(item) || !isToolRaised(item)) {
+  if (!isOpenItem(item) || isHandoffOnly(item) || !isToolRaised(item)) {
     return { kind: 'none' }
   }
   const descriptor = replyDescriptorOf(item)
@@ -154,86 +134,39 @@ export function choiceModelOf(item: OpenItemRecord): PanelChoice {
 }
 
 /**
- * Triage order of the Needs-you band: structural before candidate (candidates
- * never appear as rows), then the page's severity-then-longest-waiting order.
+ * Render order of the Needs-you cards: the page's severity-then-longest-waiting
+ * order.
  * @param left - first record.
  * @param right - second record.
  * @returns comparator result.
  */
 export function compareNeedsYou(left: OpenItemRecord, right: OpenItemRecord): number {
-  const tierRank = (item: OpenItemRecord): number => (item.tier === 'structural' ? 0 : 1)
-  if (tierRank(left) !== tierRank(right)) return tierRank(left) - tierRank(right)
   return compareItems(left, right)
 }
 
-/** Everything the session digest renders for one load. */
-export interface PanelDigest {
-  /** Needs-you rows in render order (capped at the current limit). */
+/** What the current-chat panel renders for one read. */
+export interface PanelView {
+  /** Needs-you cards in render order. */
   readonly needsYou: readonly OpenItemRecord[]
-  /** Waiting-on-the-agent rows, newest first (capped at the current limit). */
-  readonly waiting: readonly OpenItemRecord[]
-  /** Resolved rows of the register page, newest first. */
-  readonly resolved: readonly OpenItemRecord[]
-  /** Total active resolutions in this session (register `total`). */
-  readonly resolvedTotal: number
-  /**
-   * Inferred candidates this session raised and the reader has not confirmed
-   * yet. Not rows: the digest only offers the Review hand-off to the page.
-   */
-  readonly candidateCount: number
-  /** Totals for the header and band headings; a cap never changes them. */
-  readonly counts: {
-    readonly needsYou: number
-    readonly waiting: number
-    readonly candidates: number
-  }
-  /** True when a band cap hides rows (the digest says so and offers Show more). */
-  readonly truncated: boolean
+  /** How many answers this chat is still waiting for the agent to acknowledge. */
+  readonly waiting: number
 }
 
 /**
- * Split one session's stored items into the digest bands and join the register
- * page the store already holds.
- * @param items - records for one session (any lifecycle state).
- * @param resolved - register page (newest first).
- * @param resolvedTotal - register total for this session.
- * @param limit - rows per band before truncation.
- * @returns the digest.
+ * Split one chat's records into the Needs-you cards and the waiting count.
+ * @param items - the session's stored records, any lifecycle state.
+ * @returns the view.
  */
-export function derivePanelDigest(
-  items: readonly OpenItemRecord[],
-  resolved: readonly OpenItemRecord[],
-  resolvedTotal: number,
-  limit: number = PANEL_ROW_LIMIT,
-): PanelDigest {
+export function derivePanelView(items: readonly OpenItemRecord[]): PanelView {
   const live = items.filter(item => item.deletedAt === undefined)
-  const needsYou = live.filter(isOpenItem).slice().sort(compareNeedsYou)
-  const waiting = live
-    .filter(isWaitingItem)
-    .slice()
-    .sort((left, right) => right.updatedAt - left.updatedAt || compareItems(left, right))
-  const limitedNeedsYou = needsYou.slice(0, limit)
-  const limitedWaiting = waiting.slice(0, limit)
-  // Candidates are counted for the Review hand-off but are never rows: they
-  // only become items when the reader confirms them on the page.
-  const candidateCount = live.filter(isCandidate).length
   return {
-    needsYou: limitedNeedsYou,
-    waiting: limitedWaiting,
-    resolved: resolved.slice(0, PANEL_RESOLVED_LIMIT),
-    resolvedTotal,
-    candidateCount,
-    counts: {
-      needsYou: needsYou.length,
-      waiting: waiting.length,
-      candidates: candidateCount,
-    },
-    truncated: needsYou.length > limitedNeedsYou.length || waiting.length > limitedWaiting.length,
+    needsYou: live.filter(isOpenItem).slice().sort(compareNeedsYou),
+    waiting: live.filter(isWaitingItem).length,
   }
 }
 
 /**
- * Copy key of a hand-off row's one action: reveal the native card when this
+ * Copy key of a hand-off card's one action: reveal the native card when this
  * build has a seam for it, otherwise open the page's own path.
  * @param item - the live harness ask.
  * @param canRevealAsk - whether the shipped question card's reveal seam exists.

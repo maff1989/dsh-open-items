@@ -157,76 +157,6 @@ export const ROW_STYLES = `
   color: inherit;
   display: inline-flex;
 }
-.dsh-oi-optionList {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.dsh-oi-option {
-  align-items: center;
-  border: 0.5px solid transparent;
-  border-radius: var(--dsw-radius-md);
-  cursor: pointer;
-  display: flex;
-  gap: 8px;
-  padding: 8px 10px;
-}
-@media (hover: hover) {
-  .dsh-oi-option:not([data-selected='true']):hover {
-    background: var(--dsw-alias-bg-layer-1);
-  }
-}
-.dsh-oi-option[data-selected='true'] {
-  background: var(--dsw-alias-bg-layer-1);
-  border-color: var(--dsw-alias-state-business-primary);
-}
-.dsh-oi-option[data-disabled='true'] {
-  cursor: default;
-  opacity: 0.6;
-}
-.dsh-oi-optionInput {
-  height: 1px;
-  opacity: 0;
-  position: absolute;
-  width: 1px;
-}
-.dsh-oi-optionDot {
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: 50%;
-  box-sizing: border-box;
-  corner-shape: round;
-  flex: none;
-  height: 16px;
-  width: 16px;
-}
-.dsh-oi-option[data-selected='true'] .dsh-oi-optionDot {
-  background: var(--dsw-alias-state-business-primary);
-  border-color: var(--dsw-alias-state-business-primary);
-  box-shadow: inset 0 0 0 3px var(--dsw-alias-bg-base);
-}
-.dsh-oi-optionInput:focus-visible + .dsh-oi-optionDot {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
-  outline-offset: 2px;
-}
-.dsh-oi-optionText {
-  color: var(--dsw-alias-label-primary);
-  flex: 1 1 auto;
-  font: var(--dsw-font-xs-13);
-  overflow-wrap: anywhere;
-}
-.dsh-oi-optionRecommended {
-  flex: none;
-}
-.dsh-oi-delivery {
-  align-items: center;
-  display: inline-flex;
-  flex: none;
-  font: var(--dsw-font-xxxs-11);
-  gap: 4px;
-}
-.dsh-oi-delivery--ok { color: var(--dsw-alias-state-success-primary); }
-.dsh-oi-delivery--pending { color: var(--dsw-alias-state-business-primary); }
-.dsh-oi-delivery--failed { color: var(--dsw-alias-state-error-primary); }
 .dsh-oi-detail {
   display: flex;
   flex-direction: column;
@@ -294,10 +224,6 @@ export const ROW_STYLES = `
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-.dsh-oi-detailFailure {
-  color: var(--dsw-alias-state-error-primary);
-  font: var(--dsw-font-xxs-12);
 }
 `
 

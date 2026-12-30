@@ -1,24 +1,15 @@
 /**
- * The session-scoped right-panel tab body: this chat's Open items *digest*.
+ * The session-scoped right-panel tab body: this chat's Open items cards.
  *
  * Session scope is structural, not a selection read: the right sidebar mints
  * this body per session and hands it that session's standard props, so there is
  * no "current session" lookup anywhere in this file and a record from another
  * session can never render. Switching chats unmounts it.
  *
- * The digest is not a second page. It states the two counts that matter
- * ("N open in this chat · M open across all sessions"), one **Needs you** band
- * of shared `QueueRow`s, the **Waiting on the agent** band, a **Review**
- * hand-off row (the page owns the confirm decisions), and a collapsed
- * **History here** disclosure. There is no search and no parallel
- * All/Needs-you/Waiting filter model; only a Show-more cap on the two bands.
- *
- * Answering is inline and only for plugin-owned records (raised by
- * `open_items`): the shared `AnswerForm` through this panel's own reply store,
- * with the explicit wake confirmation. A live harness ask is hand-off only —
- * one action reveals its card when this build has the seam, else it opens the
- * page path, and a line of words says which. Every hand-off carries the session
- * scope so the page lands on a section that can contain the target.
+ * The body is the current chat only: Needs-you cards with their readable
+ * context and answer controls, plus one compact Waiting-on-the-agent line. The
+ * page keeps the cross-session view, Review, History and global counts; the
+ * panel reads neither the register nor a global probe.
  *
  * Freshness: a read on mount only when visible (a restored panel is cold —
  * skeleton, never a false empty), a read when `tab.visible` turns true, window
@@ -41,8 +32,6 @@ import {
 } from 'react'
 import {
   Button,
-  DisclosureRow,
-  IconCheckCircleOutlineRegular,
   IconRefreshOutlineRegular,
   Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -50,30 +39,34 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 
-import type { OpenItemRecord, ReplyPayload } from '../../../shared/schema'
+import type { OpenItemRecord } from '../../../shared/schema'
 import type { InboxTransport } from '../../data/transport'
 import { EMPTY_ANSWER_SIGNAL_STATE, type AnswerSignalStore } from '../../data/answer-signal'
+import type { SettleController } from '../../data/settle'
 import type { OpenItemsNamespace } from '../../locales'
-import { relativeLabel, type PageTranslate } from '../../format'
+import {
+  relativeLabel,
+  sessionLabelOf,
+  type SessionTitleResolver,
+} from '../../format'
 import { inboxTabFor, type OpenInboxOptions } from '../handoff'
-import { KIND_META } from '../kind'
-import { toPlainText } from '../prose-text'
+import type { ItemWriteResult, SnoozeOptions } from '../page-contract'
 import {
   LiveStatus,
   StatePanel,
   useAnnouncer,
   type StatePanelVariant,
 } from '../components'
-import { createPanelStore, type PanelOutcome, type PanelState } from './panel-store'
-import { PanelRow } from './PanelRow'
+import type { HandoffResult } from './reveal'
+import type { NewChatOpener } from './new-chat'
+import { createPanelStore } from './panel-store'
+import { PanelCard } from './PanelCard'
 import {
-  PANEL_ROW_LIMIT,
-  PANEL_ROW_STEP,
-  derivePanelDigest,
-  panelControlOf,
   choiceModelOf,
+  derivePanelView,
+  handoffActionKeyOf,
+  panelControlOf,
 } from './derive'
-import type { HandoffResult, RevealResult } from './reveal'
 
 /** What the registration injects into the panel body. */
 export interface OpenItemsPanelInjected {
@@ -81,22 +74,34 @@ export interface OpenItemsPanelInjected {
   readonly transport: InboxTransport
   /** Opt-in visible-surface poll interval in ms (0 disables; the default). */
   readonly pollMs: number
-  /** Navigate to the page, focused on one item and its containing section. */
-  readonly openInbox: (options?: OpenInboxOptions) => void
   /**
-   * App-scoped answer signal (H10). The panel publishes what it answers and
-   * disarms a row another surface settled. Optional so a composition or a
-   * component test without the signal still renders.
+   * Shared answer controller. The panel's cards route every answer through the
+   * same plan as the page: running steers, idle/cold needs the explicit wake
+   * confirmation, and a wake refusal reuses its delivery id.
+   */
+  readonly settle?: SettleController
+  /** Resolve a Session display title from the client catalogue. */
+  readonly sessionTitle?: SessionTitleResolver
+  /**
+   * App-scoped answer signal. The panel publishes the version its own write
+   * acted on and disarms a card another surface settled. Optional so a
+   * composition or component test without the signal still renders.
    */
   readonly answerSignal?: AnswerSignalStore
-  /** Subscribe to the carrier's reconnect event. */
-  readonly onConnectionReset: (listener: () => void) => () => void
-  /** Focus a tool-raised item's transcript row. */
-  readonly reveal: (item: OpenItemRecord) => RevealResult
+  /** Navigate to the page, focused on one item and its containing section. */
+  readonly openInbox: (options?: OpenInboxOptions) => void
+  /** Dismiss seam of the composition root; absent hides the action. */
+  readonly dismiss?: (item: OpenItemRecord) => Promise<ItemWriteResult>
+  /** Snooze seam of the composition root; absent hides the action. */
+  readonly snooze?: (item: OpenItemRecord, until: number, options?: SnoozeOptions) => Promise<ItemWriteResult>
+  /** The workspace new-chat seam; absent or unavailable hides the action. */
+  readonly openNewChat?: NewChatOpener
   /** Hand a live shipped ask back to the surface that owns it. */
   readonly handoff: (item: OpenItemRecord) => HandoffResult
   /** Whether the shipped question card has a reveal seam in this build. */
   readonly canRevealAsk: boolean
+  /** Subscribe to the carrier's reconnect event. */
+  readonly onConnectionReset: (listener: () => void) => () => void
   /** Clock override (tests pin the freshness window). */
   readonly clock?: () => number
 }
@@ -120,40 +125,9 @@ function emptyAnswerSignalSnapshot(): typeof EMPTY_ANSWER_SIGNAL_STATE {
   return EMPTY_ANSWER_SIGNAL_STATE
 }
 
-/** One read-only row of the History disclosure (a closed record, no write). */
-function HistoryRow(props: {
-  readonly item: OpenItemRecord
-  readonly t: PageTranslate
-  readonly now: number
-  readonly onOpen: () => void
-}): ReactNode {
-  const { item, t, now, onOpen } = props
-  const meta = KIND_META[item.kind]
-  const title = toPlainText(item.title)
-  return (
-    <li className="dsh-oi-panelHistoryRow" data-item-id={item.id}>
-      <button
-        type="button"
-        className="dsh-oi-panelHistoryTitle"
-        onClick={onOpen}
-        title={title}
-      >
-        {title}
-      </button>
-      <p className="dsh-oi-panelHistoryMeta">
-        <span className="dsh-oi-kindMark">
-          <span className="dsh-oi-panelKindGlyph" aria-hidden="true">{meta.render(12)}</span>
-          <span>{t(meta.label)}</span>
-        </span>
-        <span>{t('detail.resolved', { time: relativeLabel(t, item.resolvedAt ?? item.updatedAt, now) })}</span>
-      </p>
-    </li>
-  )
-}
-
 /**
- * Render this session's Open items digest.
- * @param props - slot standard props, copy, the transport and the reveal seams.
+ * Render this chat's Open items panel.
+ * @param props - slot standard props, copy, the transport and the action seams.
  * @returns the tab body element.
  */
 export function OpenItemsPanel(props: OpenItemsPanelProps): ReactNode {
@@ -161,12 +135,16 @@ export function OpenItemsPanel(props: OpenItemsPanelProps): ReactNode {
     t,
     transport,
     pollMs,
-    openInbox,
+    settle,
+    sessionTitle: resolveSessionTitle,
     answerSignal,
-    onConnectionReset,
-    reveal,
+    openInbox,
+    dismiss,
+    snooze,
+    openNewChat,
     handoff,
     canRevealAsk,
+    onConnectionReset,
     clock,
     sessionId,
     useTabInfo,
@@ -179,13 +157,13 @@ export function OpenItemsPanel(props: OpenItemsPanelProps): ReactNode {
     () => createPanelStore(transport, { sessionId: session, ...(clock === undefined ? {} : { now: clock }) }),
     [transport, session, clock],
   )
-  const state: PanelState = useSyncExternalStore(store.subscribe, store.getSnapshot)
+  const state = useSyncExternalStore(store.subscribe, store.getSnapshot)
   useEffect(() => () => {
     store.dispose()
   }, [store])
 
-  // H10: subscribe to the app-scoped answer signal, so a write on the page or in
-  // a card disarms this already-mounted panel without a remount.
+  // Subscribe to the app-scoped answer signal, so a write on the page or in a
+  // card disarms this already-mounted panel without a remount.
   const answerState = useSyncExternalStore(
     answerSignal?.subscribe ?? noAnswerSignalSubscribe,
     answerSignal?.getSnapshot ?? emptyAnswerSignalSnapshot,
@@ -201,11 +179,8 @@ export function OpenItemsPanel(props: OpenItemsPanelProps): ReactNode {
     else announcePolite(message)
   }, [announceFailure, announcePolite])
 
-  const [historyOpen, setHistoryOpen] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const [flashId, setFlashId] = useState<string | null>(null)
-  // Show more raises the per-band visible cap; the store still owns the read.
-  const [rowLimit, setRowLimit] = useState(PANEL_ROW_LIMIT)
   const listRef = useRef<HTMLDivElement | null>(null)
   const flashedKey = useRef<string | undefined>(undefined)
 
@@ -261,10 +236,19 @@ export function OpenItemsPanel(props: OpenItemsPanelProps): ReactNode {
     return () => { window.clearInterval(timer) }
   }, [])
 
-  const view = derivePanelDigest(state.items, state.resolved, state.resolvedTotal, rowLimit)
+  const refresh = useCallback((): void => {
+    void store.refresh(true)
+  }, [store])
+
+  const onWritten = useCallback((item: OpenItemRecord): void => {
+    answerSignal?.publish(item.id, item.version)
+    void store.refresh(true)
+  }, [answerSignal, store])
+
+  const view = derivePanelView(state.items)
 
   // Deep link: `openTab('open-items', { params: { itemId } })` scrolls the target
-  // row into view once per navigation revision and flashes it.
+  // card into view once per navigation revision and flashes it.
   const targetId = (tab.navigation?.params as { readonly itemId?: string } | undefined)?.itemId
   const navigationKey = `${String(tab.navigation?.revision ?? 0)}:${targetId ?? ''}`
   useEffect(() => {
@@ -279,63 +263,68 @@ export function OpenItemsPanel(props: OpenItemsPanelProps): ReactNode {
       // A host without scrollIntoView still shows the flash.
     }
     setFlashId(targetId)
-  }, [targetId, navigationKey, visible, state.loaded, state.items, state.resolved, rowLimit])
+  }, [targetId, navigationKey, visible, state.loaded, state.items])
   useEffect(() => {
     if (flashId === null) return
     const timer = window.setTimeout(() => { setFlashId(null) }, 1_200)
     return () => { window.clearTimeout(timer) }
   }, [flashId])
 
-  const reply = (item: OpenItemRecord, payload: ReplyPayload, options?: { readonly confirmedWake?: boolean }): void => {
-    void store.reply(item, payload, options).then((outcome) => {
-      // H10: only a write the Host accepted marks the version this row rendered;
-      // a refusal publishes nothing.
-      if (outcome.kind === 'sent') answerSignal?.publish(item.id, item.version)
-    })
-  }
-
   const openDetail = (item: OpenItemRecord): void => {
     openInbox({ sessionId: session, itemId: item.id, tab: inboxTabFor(item) })
   }
-  const onReveal = (item: OpenItemRecord): void => {
-    if (reveal(item) !== 'revealed') openDetail(item)
-  }
   const onHandoff = (item: OpenItemRecord): void => {
     // No seam in this build: skip the call that must fail and take the page's
-    // own path (the row's words say so).
+    // own path (the card's words say so).
     if (!canRevealAsk || handoff(item) === 'unavailable') openDetail(item)
   }
 
-  const outcomeFor = (item: OpenItemRecord): PanelOutcome | undefined => (
-    state.outcome !== undefined && state.outcome.itemId === item.id ? state.outcome : undefined
-  )
-  const renderRow = (item: OpenItemRecord): ReactNode => (
-    <PanelRow
-      key={item.id}
-      item={item}
-      t={t}
-      now={now}
-      control={panelControlOf(item)}
-      choice={choiceModelOf(item)}
-      pending={state.pending.has(item.id)}
-      flash={flashId === item.id}
-      outcome={outcomeFor(item)}
-      answeredElsewhere={elsewhereOf(item)}
-      canRevealAsk={canRevealAsk}
-      offline={state.offline}
-      announce={announce}
-      onReply={(payload, options) => { reply(item, payload, options) }}
-      onReveal={() => { onReveal(item) }}
-      onHandoff={() => { onHandoff(item) }}
-      onOpenInbox={() => { openDetail(item) }}
-    />
-  )
+  const renderCard = (item: OpenItemRecord): ReactNode => {
+    const control = panelControlOf(item)
+    const handoffOfCard = control === 'handoff'
+      ? {
+          label: t(handoffActionKeyOf(item, canRevealAsk)),
+          note: canRevealAsk && item.source.callId !== undefined
+            ? t('panel.handoff.inChat')
+            : t('panel.handoff.fallback'),
+          run: () => { onHandoff(item) },
+        }
+      : undefined
+    const newChat = control !== 'handoff' && openNewChat?.available() === true
+      ? () => { openNewChat.open(item) }
+      : undefined
+    const dismissOfCard = control !== 'handoff' && dismiss !== undefined
+      ? () => dismiss(item)
+      : undefined
+    const snoozeOfCard = control !== 'handoff' && snooze !== undefined
+      ? (until: number) => snooze(item, until)
+      : undefined
+    return (
+      <PanelCard
+        key={item.id}
+        item={item}
+        t={t}
+        now={now}
+        control={control}
+        choice={choiceModelOf(item)}
+        flash={flashId === item.id}
+        answeredElsewhere={elsewhereOf(item)}
+        offline={state.offline}
+        {...(settle === undefined ? {} : { settle })}
+        sessionTitle={sessionLabelOf(t, item, resolveSessionTitle)}
+        {...(handoffOfCard === undefined ? {} : { handoff: handoffOfCard })}
+        {...(dismissOfCard === undefined ? {} : { dismiss: dismissOfCard })}
+        {...(snoozeOfCard === undefined ? {} : { snooze: snoozeOfCard })}
+        {...(control === 'handoff' ? {} : { openInbox: () => { openDetail(item) } })}
+        {...(newChat === undefined ? {} : { openNewChat: newChat })}
+        onRefresh={refresh}
+        onWritten={onWritten}
+        announce={announce}
+      />
+    )
+  }
 
-  const sectionHeading = (label: string, count: number): string => t('panel.filterCount', { label, count })
-  const hasRows = view.counts.needsYou > 0
-    || view.counts.waiting > 0
-    || view.candidateCount > 0
-    || view.resolvedTotal > 0
+  const hasRows = view.needsYou.length > 0 || view.waiting > 0
 
   // A failed read is never rendered as an empty session: while anything could
   // not be read, the state panel owns the body and says so.
@@ -350,109 +339,39 @@ export function OpenItemsPanel(props: OpenItemsPanelProps): ReactNode {
       ? { kind: 'error', message: t('panel.error.reason') }
       : undefined
   const showEmpty = state.loaded && failureVariant === undefined && !hasRows
-  const retry = (): void => { void store.refresh(true) }
 
   const body: ReactNode = !state.loaded
     ? (
       <StatePanel
         t={t}
         variant={failureVariant ?? { kind: 'loading' }}
-        onRetry={retry}
+        onRetry={refresh}
         retryBusy={state.refreshing}
       />
     )
     : failureVariant !== undefined && !hasRows
-      ? <StatePanel t={t} variant={failureVariant} onRetry={retry} retryBusy={state.refreshing} />
+      ? <StatePanel t={t} variant={failureVariant} onRetry={refresh} retryBusy={state.refreshing} />
       : showEmpty
         ? <StatePanel t={t} variant={{ kind: 'empty', section: 'panel' }} />
         : (
           <div className="dsh-oi-panelSections" aria-label={t('panel.sections.aria')}>
             {failureVariant !== undefined && (
               <div className="dsh-oi-panelNotice">
-                <StatePanel t={t} variant={failureVariant} onRetry={retry} retryBusy={state.refreshing} />
+                <StatePanel t={t} variant={failureVariant} onRetry={refresh} retryBusy={state.refreshing} />
               </div>
             )}
-            {view.counts.needsYou === 0 && hasRows && (
-              <p className="dsh-oi-panelEmptyLine">{t('empty.needsYou.title')}</p>
+            {view.needsYou.length > 0 && (
+              <ul className="dsh-oi-panelCards" aria-label={t('tabs.needsYou')}>
+                {view.needsYou.map(renderCard)}
+              </ul>
             )}
-            {view.counts.needsYou > 0 && (
-              <section className="dsh-oi-panelSection" aria-label={t('tabs.needsYou')}>
-                <h3 className="dsh-oi-panelSectionTitle">
-                  {sectionHeading(t('tabs.needsYou'), view.counts.needsYou)}
-                </h3>
-                <ol className="dsh-oi-panelList">{view.needsYou.map(renderRow)}</ol>
-              </section>
-            )}
-            {view.counts.waiting > 0 && (
-              <section className="dsh-oi-panelSection" aria-label={t('panel.section.waiting')}>
-                <h3 className="dsh-oi-panelSectionTitle">
-                  {sectionHeading(t('panel.section.waiting'), view.counts.waiting)}
-                </h3>
-                <ol className="dsh-oi-panelList">{view.waiting.map(renderRow)}</ol>
-              </section>
-            )}
-            {view.candidateCount > 0 && (
-              <section className="dsh-oi-panelSection" aria-label={t('contract.section.review')}>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="dsh-oi-panelReviewRow"
-                  aria-label={t('panel.review.aria', { count: view.candidateCount })}
-                  onClick={() => { openInbox({ sessionId: session, tab: 'candidates' }) }}
-                >
-                  {t('panel.review.row', { count: view.candidateCount })}
-                </Button>
-              </section>
-            )}
-            {view.resolvedTotal > 0 && (
-              <section className="dsh-oi-panelHistory" aria-label={t('contract.section.history')}>
-                <DisclosureRow
-                  icon={<IconCheckCircleOutlineRegular size={14} />}
-                  title={t('panel.history.count', { count: view.resolvedTotal })}
-                  open={historyOpen}
-                  expandable
-                  onToggle={() => { setHistoryOpen(open => !open) }}
-                  headerAccessory={(
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="dsh-oi-panelHistoryAll"
-                      onClick={() => { openInbox({ sessionId: session, tab: 'resolved' }) }}
-                    >
-                      {t('panel.resolved.viewAll')}
-                    </Button>
-                  )}
-                >
-                  <ol className="dsh-oi-panelHistoryList" aria-label={t('panel.resolved.aria')}>
-                    {view.resolved.map(item => (
-                      <HistoryRow
-                        key={item.id}
-                        item={item}
-                        t={t}
-                        now={now}
-                        onOpen={() => { openInbox({ sessionId: session, itemId: item.id, tab: 'resolved' }) }}
-                      />
-                    ))}
-                  </ol>
-                </DisclosureRow>
-              </section>
-            )}
-            {view.truncated && (
-              <div className="dsh-oi-panelLimit">
-                <span>
-                  {t('panel.limit', {
-                    shown: rowLimit,
-                    total: Math.max(view.counts.needsYou, view.counts.waiting),
-                  })}
-                </span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => { setRowLimit(limit => limit + PANEL_ROW_STEP) }}
-                >
-                  {t('panel.showMore')}
-                </Button>
-              </div>
+            {view.waiting > 0 && (
+              <p
+                className="dsh-oi-panelWaiting"
+                aria-label={t('panel.waiting.aria', { count: view.waiting })}
+              >
+                {t('panel.waiting.line', { count: view.waiting })}
+              </p>
             )}
           </div>
         )
@@ -477,30 +396,10 @@ export function OpenItemsPanel(props: OpenItemsPanelProps): ReactNode {
               aria-busy={state.refreshing || undefined}
               disabled={state.refreshing}
               icon={<IconRefreshOutlineRegular size={13} />}
-              onClick={retry}
+              onClick={refresh}
             />
           </Tooltip>
         </div>
-        {state.loaded
-          ? (
-            <p
-              className="dsh-oi-panelCounts"
-              data-local-count={view.counts.needsYou}
-              data-global-count={state.globalOpen}
-              aria-label={t('panel.header.countsAria', {
-                local: view.counts.needsYou,
-                global: state.globalOpen,
-              })}
-            >
-              {t('panel.header.counts', {
-                local: view.counts.needsYou,
-                global: state.globalOpen,
-              })}
-            </p>
-          )
-          : state.status === 'error'
-            ? null
-            : <span className="dsh-oi-panelCountsSkeleton" aria-hidden="true" />}
       </header>
 
       <div className="dsh-oi-panelBody" ref={listRef} data-panel-body="">
@@ -508,12 +407,6 @@ export function OpenItemsPanel(props: OpenItemsPanelProps): ReactNode {
       </div>
 
       <footer className="dsh-oi-panelFooter">
-        <span
-          className="dsh-oi-panelFooterCount"
-          aria-label={t('panel.footer.countAria', { count: state.globalOpen })}
-        >
-          {state.loaded ? t('panel.footer.count', { count: state.globalOpen }) : ''}
-        </span>
         <Button
           size="sm"
           variant="outline"

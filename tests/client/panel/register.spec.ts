@@ -22,8 +22,9 @@ import {
   registerOpenItemsPanel,
   type OpenItemsPanelDeps,
 } from '../../../src/client/ui/panel/register'
-import { handoffShippedAsk, revealToolRow } from '../../../src/client/ui/panel/reveal'
-import { SESSION, fakeTransport, liveAsk, toolItem } from './helpers'
+import { handoffShippedAsk } from '../../../src/client/ui/panel/reveal'
+import { createAnswerSignalStore } from '../../../src/client/data/answer-signal'
+import { SESSION, fakeSettle, fakeTransport, liveAsk } from './helpers'
 
 /** One captured tab-type registration. */
 interface CapturedTab {
@@ -95,8 +96,23 @@ function fakeContext(options: { questionPanels?: { reveal: (sessionId: string, c
 }
 
 /** The deps a registration needs, with spies. */
-function deps(): OpenItemsPanelDeps & { readonly openInbox: ReturnType<typeof vi.fn> } {
-  return { transport: fakeTransport(), openInbox: vi.fn() }
+function deps(): OpenItemsPanelDeps & {
+  readonly openInbox: ReturnType<typeof vi.fn>
+  readonly dismiss: ReturnType<typeof vi.fn>
+  readonly snooze: ReturnType<typeof vi.fn>
+  readonly openNewChat: OpenItemsPanelDeps['openNewChat']
+} {
+  const openNewChat = { available: () => true, open: () => true }
+  return {
+    transport: fakeTransport(),
+    openInbox: vi.fn(),
+    settle: fakeSettle().settle,
+    sessionTitle: () => 'Mock query builder',
+    answerSignal: createAnswerSignalStore(() => 0),
+    dismiss: vi.fn(),
+    snooze: vi.fn(),
+    openNewChat,
+  }
 }
 
 afterEach(() => {
@@ -113,8 +129,8 @@ describe('registerOpenItemsPanel', () => {
     expect(tabs[0]?.priority).toBe('extension')
     expect(tabs[0]?.keepMounted).toBe(false)
     expect(tabs[0]?.title()).toBe('t:panel.title')
-    // No guide entry, no badge seat: discovery is the session header chip, and
-    // the panel must not compete with the guide's default page.
+    // No guide entry and no badge seat: discovery is the session header entry,
+    // and the panel must not compete with the guide's default page.
     expect(tabs[0]?.guide).toBeUndefined()
   })
 
@@ -127,7 +143,7 @@ describe('registerOpenItemsPanel', () => {
     expect(slots[0]?.locale).toBe('openItems')
   })
 
-  it('injects the transport, the inbox seam and the reveal/hand-off faces', () => {
+  it('injects the shared seams the cards and page handoffs need', () => {
     const registration = fakeContext()
     const injectedDeps = deps()
     registerOpenItemsPanel(registration.ctx, injectedDeps)
@@ -135,12 +151,29 @@ describe('registerOpenItemsPanel', () => {
     const face = registration.slots[0]?.inject()
     expect(face?.['transport']).toBe(injectedDeps.transport)
     expect(face?.['openInbox']).toBe(injectedDeps.openInbox)
+    expect(face?.['settle']).toBe(injectedDeps.settle)
+    expect(face?.['sessionTitle']).toBe(injectedDeps.sessionTitle)
+    expect(face?.['answerSignal']).toBe(injectedDeps.answerSignal)
+    expect(face?.['dismiss']).toBe(injectedDeps.dismiss)
+    expect(face?.['snooze']).toBe(injectedDeps.snooze)
+    expect(face?.['openNewChat']).toBe(injectedDeps.openNewChat)
     // No polling unless a composition opts in.
     expect(face?.['pollMs']).toBe(0)
-    expect(typeof face?.['reveal']).toBe('function')
     expect(typeof face?.['handoff']).toBe('function')
     expect(face?.['canRevealAsk']).toBe(false)
     expect(typeof face?.['onConnectionReset']).toBe('function')
+  })
+
+  it('omits optional seams a composition does not provide', () => {
+    const registration = fakeContext()
+    registerOpenItemsPanel(registration.ctx, { transport: fakeTransport(), openInbox: vi.fn() })
+    const face = registration.slots[0]?.inject()
+    expect(face?.['settle']).toBeUndefined()
+    expect(face?.['sessionTitle']).toBeUndefined()
+    expect(face?.['dismiss']).toBeUndefined()
+    expect(face?.['snooze']).toBeUndefined()
+    expect(face?.['openNewChat']).toBeUndefined()
+    expect(face?.['answerSignal']).toBeUndefined()
   })
 
   it('honours a configured visible poll interval', () => {
@@ -172,14 +205,12 @@ describe('registerOpenItemsPanel', () => {
     expect(reveal).toHaveBeenCalledWith(SESSION, 'ask-1')
   })
 
-  it('reveals tool-raised rows by call id without any service dependency', () => {
+  it('reports the hand-off seam unavailable without the questions UI', () => {
     const registration = fakeContext()
     registerOpenItemsPanel(registration.ctx, deps())
     const face = registration.slots[0]?.inject()
-    const reveal = face?.['reveal'] as (item: ReturnType<typeof toolItem>) => string
-    expect(reveal(toolItem())).toBe('not-found')
-    expect(revealToolRow(SESSION, undefined)).toBe('no-anchor')
     expect(handoffShippedAsk(registration.ctx, liveAsk())).toBe('unavailable')
+    expect(handoffShippedAsk(registration.ctx, liveAsk({ source: { sessionId: SESSION } }))).toBe('unavailable')
   })
 
   it('injects the panel stylesheet and removes it on dispose', () => {

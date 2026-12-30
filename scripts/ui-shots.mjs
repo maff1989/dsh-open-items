@@ -98,7 +98,7 @@ const SCENARIOS = [
   { name: 'settled', description: 'ItemDetail read-only seat of a settled record' },
   { name: 'page', description: 'real QueuePageV2 over a fake injected face (flat default, grouped, empty, Review folded, Review unfolded)' },
   { name: 'card', description: 'real RaiseBanner in a conversation seat (counted pointer + Review)' },
-  { name: 'panel', description: 'real OpenItemsPanel session digest (default, empty, cold offline)' },
+  { name: 'panel', description: 'real OpenItemsPanel current-chat panel with cards, waiting line and actions (default, empty, cold offline)' },
   { name: 'history', description: 'real RegisterTab over a fake register store (default, archive period, all-time empty)' },
   { name: 'export', description: 'real ExportDialog open over a modelled History backdrop (default, archive, empty selection)' },
   { name: 'settings', description: 'real SettingsPage over a fake SettingsTransport (configured, unavailable, first read failed)' },

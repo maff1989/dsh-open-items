@@ -46,6 +46,7 @@ import { PAGE_V2_STYLES } from './ui/page-v2-styles'
 import { QueuePageV2 } from './ui/page-v2'
 import { inboxTabFor, type OpenInboxOptions } from './ui/handoff'
 import { PLUGIN_VERSION } from './version'
+import { createNewChatOpener, type NewChatWorkspace } from './ui/panel/new-chat'
 import { registerOpenItemsPanel } from './ui/panel/register'
 import { registerSettingsSurface } from './ui/settings/register'
 import { answerNotices } from './ui/answer/notices'
@@ -90,7 +91,7 @@ function writeLastVisit(at: number): void {
 }
 
 /** Structural slice of the client workspace-navigation service (`ctx.uiWorkspace`). */
-interface WorkspaceNavigationLike {
+interface WorkspaceNavigationLike extends NewChatWorkspace {
   /** Select a Session and show its conversation. */
   openSession?: (sessionId: string) => void
 }
@@ -305,6 +306,14 @@ export function apply(ctx: Context): void {
     workspaceNavigation()?.openSession?.(sessionId)
   }
 
+  // New chat for an item: open the item's workspace with the item quoted into
+  // an unsent draft. The workspace seam is resolved per card render/click, never
+  // at apply, so a profile without it renders no action and still activates.
+  const openNewChat = createNewChatOpener({
+    workspace: () => workspaceNavigation(),
+    translate,
+  })
+
   // Session labels: the catalogue is read structurally and on demand, never at
   // apply time (same Loader race the navigation seam avoids). An authored raise
   // stamps no title, so the inbox resolves it from here instead of claiming the
@@ -470,9 +479,18 @@ export function apply(ctx: Context): void {
   // seat, so a transient success/failure survives leaving the page.
   registerAnswerToastHost(ctx)
 
-  // Session-scoped right-panel tab (M3). Registers the tab type + body and
-  // injects the shared transport; it never opens itself.
-  registerOpenItemsPanel(ctx, { transport, openInbox, answerSignal })
+  // Session-scoped right-panel tab. Registers the tab type + body and injects
+  // the shared transport and the page's write seams; it never opens itself.
+  registerOpenItemsPanel(ctx, {
+    transport,
+    openInbox,
+    answerSignal,
+    settle,
+    sessionTitle: sessionTitleOf,
+    dismiss: dismissItem,
+    snooze: snoozeItem,
+    openNewChat,
+  })
 
   // Settings → Open Items (WP-C, §2): the opt-in model nudge and the prose
   // candidate gate. Shares this route transport; reads nothing until mounted.

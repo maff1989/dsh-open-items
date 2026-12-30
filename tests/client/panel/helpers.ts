@@ -1,16 +1,14 @@
 /**
  * Shared fixtures for the session-panel suite: item factories, a scriptable
- * route transport and the framework-seat props the panel body reads.
+ * route transport, a settle-controller double and the framework-seat props the
+ * panel body reads.
  *
  * The panel is exercised through its real store and a fake transport, so the
  * tests pin both the DOM and the exact route calls (scope, status, payload).
  */
-import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
-
 import type {
   InboxSnapshot,
   OpenItemRecord,
-  OpenItemState,
   ReplyDescriptor,
 } from '../../../src/shared/schema'
 import type {
@@ -24,6 +22,8 @@ import type {
 } from '../../../src/shared/protocol'
 import { makeItem, makeSnapshot, t } from '../fixtures'
 import type { OpenInboxOptions } from '../../../src/client/ui/handoff'
+import type { SettleController, AnswerPlan } from '../../../src/client/data/settle'
+import type { ReplyPayload } from '../../../src/shared/schema'
 import type { InboxTransport } from '../../../src/client/data/transport'
 import type { OpenItemsPanelProps, OpenItemsPanelInjected } from '../../../src/client/ui/panel/OpenItemsPanel'
 
@@ -103,16 +103,47 @@ export function snapshotOf(items: readonly OpenItemRecord[], overrides: Partial<
   return makeSnapshot(items, overrides)
 }
 
+/** One reply value for a settled card answer. */
+export function replyValueOf(
+  item: OpenItemRecord,
+  payload: ReplyPayload,
+  deliveryId: string,
+  outcome: ReplyValue['outcome'] = 'sent',
+): ReplyValue {
+  return {
+    item: {
+      ...item,
+      state: 'awaiting',
+      version: item.version + 1,
+      deliveries: outcome === 'recorded'
+        ? item.deliveries
+        : [{
+            deliveryId,
+            at: 9_000,
+            track: 'session-message',
+            payload,
+            state: 'delivered',
+          }],
+    },
+    ...(outcome === 'recorded'
+      ? {}
+      : {
+          delivery: {
+            deliveryId,
+            at: 9_000,
+            track: 'session-message' as const,
+            payload,
+            state: 'delivered' as const,
+          },
+        }),
+    outcome,
+  }
+}
+
 /** Scripted behaviour of the fake transport. */
 export interface TransportScript {
   readonly items?: readonly OpenItemRecord[]
-  readonly resolved?: readonly OpenItemRecord[]
-  readonly resolvedTotal?: number
   readonly listError?: Error
-  readonly registerError?: Error
-  readonly replyError?: Error
-  readonly replyValue?: (request: ReplyRequest) => ReplyValue
-  readonly helloValue?: HelloValue
 }
 
 /** One recorded route call. */
@@ -120,83 +151,73 @@ export interface RecordedCalls {
   readonly list: ListRequest[]
   readonly register: RegisterRequest[]
   readonly reply: ReplyRequest[]
+  readonly hello: unknown[]
+  readonly dismiss: readonly unknown[]
+  readonly snooze: readonly unknown[]
   readonly all: string[]
 }
 
-/** A transport whose reads and write are fully scripted, plus its call log. */
+/** A transport whose reads are scripted and whose call log is observable. */
 export function fakeTransport(script: TransportScript = {}): InboxTransport & { readonly calls: RecordedCalls } {
-  const calls: { list: ListRequest[]; register: RegisterRequest[]; reply: ReplyRequest[]; all: string[] } = {
+  const calls: {
+    list: ListRequest[]
+    register: RegisterRequest[]
+    reply: ReplyRequest[]
+    hello: unknown[]
+    dismiss: unknown[]
+    snooze: unknown[]
+    all: string[]
+  } = {
     list: [],
     register: [],
     reply: [],
+    hello: [],
+    dismiss: [],
+    snooze: [],
     all: [],
   }
-  const listValue = (_request: ListRequest = {}): ListValue => ({
-    snapshot: snapshotOf(script.items ?? []),
-  })
+  const listValue = (): ListValue => ({ snapshot: snapshotOf(script.items ?? []) })
+  const helloValue: HelloValue = {
+    protocol: 1,
+    domainVersion: 3,
+    schemaVersion: 3,
+    installId: 'install-1',
+    capabilities: { canSettleClient: true, canHostSettle: true, canDeliver: true, canRegister: true, hasContextLine: false },
+    counts: { needsYou: 0, candidates: 0, awaiting: 0 },
+    earlierRecordsPruned: false,
+  }
   const transport: InboxTransport = {
-    hello: async (): Promise<HelloValue> => script.helloValue ?? {
-      protocol: 1,
-      domainVersion: 3,
-      schemaVersion: 3,
-      installId: 'install-1',
-      capabilities: { canSettleClient: true, canHostSettle: true, canDeliver: true, canRegister: true, hasContextLine: false },
-      counts: { needsYou: 0, candidates: 0, awaiting: 0 },
-      earlierRecordsPruned: false,
+    hello: async () => {
+      calls.hello.push(true)
+      calls.all.push('hello')
+      return helloValue
     },
     list: async (request = {}) => {
       calls.list.push(request)
       calls.all.push('list')
       if (script.listError !== undefined) throw script.listError
-      return listValue(request)
+      return listValue()
     },
     register: async (request = {}) => {
       calls.register.push(request)
       calls.all.push('register')
-      if (script.registerError !== undefined) throw script.registerError
-      const value: RegisterValue = {
-        items: (script.resolved ?? []).filter(record => record.deletedAt === undefined),
-        total: script.resolvedTotal ?? (script.resolved ?? []).length,
-        earlierRecordsPruned: false,
-      }
+      const value: RegisterValue = { items: [], total: 0, earlierRecordsPruned: false }
       return value
     },
     reply: async request => {
       calls.reply.push(request)
       calls.all.push('reply')
-      if (script.replyError !== undefined) throw script.replyError
-      if (script.replyValue !== undefined) return script.replyValue(request)
-      const base = (script.items ?? []).find(entry => entry.id === request.itemId)
-        ?? (script.resolved ?? []).find(entry => entry.id === request.itemId)
-        ?? toolItem({ id: request.itemId })
-      return {
-        item: {
-          ...base,
-          state: 'awaiting' as OpenItemState,
-          version: base.version + 1,
-          deliveries: [{
-            deliveryId: request.deliveryId,
-            at: 9_000,
-            track: 'session-message',
-            payload: request.payload,
-            state: 'delivered',
-          }],
-        },
-        delivery: {
-          deliveryId: request.deliveryId,
-          at: 9_000,
-          track: 'session-message',
-          payload: request.payload,
-          state: 'delivered',
-        },
-        outcome: 'sent',
-      }
+      throw new Error('unused')
     },
     delivery: async () => ({ delivery: undefined, item: undefined }),
     dismiss: async () => {
+      calls.dismiss.push(true)
+      calls.all.push('dismiss')
       throw new Error('unused')
     },
     snooze: async () => {
+      calls.snooze.push(true)
+      calls.all.push('snooze')
       throw new Error('unused')
     },
     reopen: async () => {
@@ -207,6 +228,49 @@ export function fakeTransport(script: TransportScript = {}): InboxTransport & { 
     },
   }
   return Object.assign(transport, { calls })
+}
+
+/** A settle plan: the action answers in place and costs no turn. */
+export const settlePlan: AnswerPlan = { track: 'client-settle', settles: true, steers: false, requiresWakeConfirmation: false }
+
+/** A message plan: the action sends and would resume an idle session. */
+export const messagePlan: AnswerPlan = { track: 'message', settles: false, steers: false, requiresWakeConfirmation: true }
+
+/** A steer plan: the action joins the running turn without a wake warning. */
+export const steerPlan: AnswerPlan = { track: 'message', settles: false, steers: true, requiresWakeConfirmation: false }
+
+/** One recorded controller call. */
+export interface AnswerCall {
+  readonly itemId: string
+  readonly payload: ReplyPayload
+  readonly options: { readonly confirmedWake?: boolean; readonly deliveryId?: string } | undefined
+}
+
+/** Settlement hooks a test may override. */
+export interface SettleScript {
+  readonly planFor?: SettleController['planFor']
+  readonly canAnswer?: SettleController['canAnswer']
+  readonly canDecideApproval?: SettleController['canDecideApproval']
+  readonly answer?: SettleController['answer']
+}
+
+/** One settle-controller double that records what the panel asked it to do. */
+export function fakeSettle(script: SettleScript = {}): { readonly settle: SettleController; readonly answers: AnswerCall[] } {
+  const answers: AnswerCall[] = []
+  const settle: SettleController = {
+    capabilities: () => ({ clientSettle: false, hostSettle: false, message: true }),
+    routeFor: () => 'message',
+    planFor: script.planFor ?? (() => settlePlan),
+    canAnswer: script.canAnswer ?? (() => true),
+    canDecideApproval: script.canDecideApproval ?? (() => true),
+    answer: async (item, payload, options) => {
+      answers.push({ itemId: item.id, payload, options })
+      if (script.answer !== undefined) return script.answer(item, payload, options)
+      const deliveryId = options?.deliveryId ?? 'delivery-1'
+      return { kind: 'sent', reply: replyValueOf(item, payload, deliveryId), deliveryId }
+    },
+  }
+  return { settle, answers }
 }
 
 /** The tab shape the seat hands the body (`useTabInfo`). */
@@ -240,12 +304,16 @@ export interface PanelOptions {
   readonly sessionId?: string
   readonly tab?: FakeTab
   readonly pollMs?: number
-  readonly canRevealAsk?: boolean
   readonly clock?: () => number
   readonly openInbox?: (options?: OpenInboxOptions) => void
-  readonly reveal?: OpenItemsPanelInjected['reveal']
   readonly handoff?: OpenItemsPanelInjected['handoff']
+  readonly canRevealAsk?: boolean
   readonly onConnectionReset?: (listener: () => void) => () => void
+  readonly settle?: SettleController
+  readonly sessionTitle?: OpenItemsPanelInjected['sessionTitle']
+  readonly dismiss?: OpenItemsPanelInjected['dismiss']
+  readonly snooze?: OpenItemsPanelInjected['snooze']
+  readonly openNewChat?: OpenItemsPanelInjected['openNewChat']
 }
 
 /** Assemble the framework seats for one panel render. */
@@ -254,14 +322,19 @@ export function panelProps(
   overrides: PanelOptions = {},
 ): OpenItemsPanelProps {
   const tab = overrides.tab ?? fakeTab()
+  const defaultSettle = fakeSettle().settle
   const props: OpenItemsPanelInjected = {
     transport,
     pollMs: overrides.pollMs ?? 0,
+    settle: overrides.settle ?? defaultSettle,
+    sessionTitle: overrides.sessionTitle ?? (() => undefined),
     openInbox: overrides.openInbox ?? (() => {}),
-    onConnectionReset: overrides.onConnectionReset ?? (() => () => {}),
-    reveal: overrides.reveal ?? (() => 'revealed'),
+    dismiss: overrides.dismiss ?? (async item => ({ item })),
+    snooze: overrides.snooze ?? (async item => ({ item })),
+    openNewChat: overrides.openNewChat ?? { available: () => true, open: () => true },
     handoff: overrides.handoff ?? (() => 'revealed'),
     canRevealAsk: overrides.canRevealAsk ?? false,
+    onConnectionReset: overrides.onConnectionReset ?? (() => () => {}),
     ...(overrides.clock === undefined ? {} : { clock: overrides.clock }),
   }
   return {
@@ -270,9 +343,4 @@ export function panelProps(
     useTabInfo: () => ({ tab }),
     sessionId: (overrides.sessionId ?? SESSION) as never,
   } as unknown as OpenItemsPanelProps
-}
-
-/** An observable with no listeners, for `useSnap`-shaped props if ever needed. */
-export function staticSource<T>(value: T): ObservableSnapshot<T> {
-  return { getSnapshot: () => value, subscribe: () => () => {} }
 }

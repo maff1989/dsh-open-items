@@ -1627,10 +1627,10 @@ function CardScenario(): ReactNode {
 }
 
 // ---------------------------------------------------------------------------
-// `panel`: the REAL Phase 5 session digest (`OpenItemsPanel`) in a
+// `panel`: the REAL current-chat panel (`OpenItemsPanel`) in a
 // right-sidebar-sized host box. The panel body, its store, its derive rules and
-// the shared rows it renders are the product's modules; the fake supplies the
-// route transport, the tab seat, the clock and the reveal/hand-off seams.
+// the cards it renders are the product's modules; the fake supplies the route
+// transport, the tab seat, the clock and the action/hand-off seams.
 // ---------------------------------------------------------------------------
 const PANEL_SESSION = 'session-fixture-foundations'
 
@@ -1652,7 +1652,7 @@ function panelItem(overrides: Partial<OpenItemRecord> = {}): OpenItemRecord {
   })
 }
 
-/** The three answerable/hand-off rows this session still owes the reader. */
+/** The three cards this chat still owes the reader. */
 const PANEL_NEEDS_YOU: readonly OpenItemRecord[] = [
   panelItem({
     id: fixtureId(201),
@@ -1675,6 +1675,7 @@ const PANEL_NEEDS_YOU: readonly OpenItemRecord[] = [
     severity: 2,
     title: 'Keep the palette at five colours or trim to three for the dark theme?',
     body: 'Five colours are load-bearing for the legend; three are safer in the dark theme.',
+    quote: 'The five names are used in the docs; three are safer in the dark theme.',
     source: { sessionId: PANEL_SESSION, sessionTitle: 'Shared UI foundations', callId: 'call-panel-2' },
     reply: { controls: ['text'], freeText: true, requiresConfirm: false },
     detectedBy: ['tool'],
@@ -1717,119 +1718,32 @@ const PANEL_WAITING = panelItem({
   dedupeKey: 'preview|panel|waiting',
 })
 
-/** Two inferred candidates: counted for the Review hand-off, never rows. */
-const PANEL_CANDIDATES: readonly OpenItemRecord[] = [
-  panelItem({
-    id: fixtureId(205),
-    tier: 'candidate',
-    kind: 'question',
-    severity: 3,
-    title: 'Consolidate the token aliases behind one palette',
-    quote: 'We could consolidate the aliases and keep the five names as deprecated.',
-    detectedBy: ['llm'],
-    firstSeenAt: NOW - 6 * 60 * 60_000,
-    lastSeenAt: NOW - 6 * 60 * 60_000,
-    updatedAt: NOW - 6 * 60 * 60_000,
-    dedupeKey: 'preview|panel|candidate-1',
-  }),
-  panelItem({
-    id: fixtureId(206),
-    tier: 'candidate',
-    kind: 'decision',
-    severity: 3,
-    title: 'Add a feature flag around the compact panel header',
-    quote: 'We could add a feature flag and remove it after the release.',
-    detectedBy: ['regex-gate'],
-    firstSeenAt: NOW - 8 * 60 * 60_000,
-    lastSeenAt: NOW - 8 * 60 * 60_000,
-    updatedAt: NOW - 8 * 60 * 60_000,
-    dedupeKey: 'preview|panel|candidate-2',
-  }),
-]
-
-/** The register page behind the collapsed History disclosure. */
-const PANEL_RESOLVED: readonly OpenItemRecord[] = [
-  panelItem({
-    id: fixtureId(301),
-    state: 'resolved',
-    title: 'Keep the palette at five colours',
-    resolvedAt: NOW - 2 * 60 * 60_000,
-    resolution: { kind: 'answered', at: NOW - 2 * 60 * 60_000, actor: 'user', payload: { type: 'option', option: 'Keep five' } },
-    firstSeenAt: NOW - 5 * 60 * 60_000,
-    lastSeenAt: NOW - 2 * 60 * 60_000,
-    updatedAt: NOW - 2 * 60 * 60_000,
-    dedupeKey: 'preview|panel|resolved-1',
-  }),
-  panelItem({
-    id: fixtureId(302),
-    state: 'resolved',
-    title: 'Approve the fixture registry migration',
-    resolvedAt: NOW - 5 * 60 * 60_000,
-    resolution: { kind: 'answered', at: NOW - 5 * 60 * 60_000, actor: 'user', payload: { type: 'approval', outcome: 'allow-once' } },
-    firstSeenAt: NOW - 9 * 60 * 60_000,
-    lastSeenAt: NOW - 5 * 60 * 60_000,
-    updatedAt: NOW - 5 * 60 * 60_000,
-    dedupeKey: 'preview|panel|resolved-2',
-  }),
-  panelItem({
-    id: fixtureId(303),
-    state: 'resolved',
-    title: 'Ship the compact queue header',
-    resolvedAt: NOW - 26 * 60 * 60_000,
-    resolution: { kind: 'answered', at: NOW - 26 * 60 * 60_000, actor: 'user', payload: { type: 'option', option: 'Ship it' } },
-    firstSeenAt: NOW - 32 * 60 * 60_000,
-    lastSeenAt: NOW - 26 * 60 * 60_000,
-    updatedAt: NOW - 26 * 60 * 60_000,
-    dedupeKey: 'preview|panel|resolved-3',
-  }),
-  panelItem({
-    id: fixtureId(304),
-    state: 'resolved',
-    title: 'Pick the keyboard-hint wording',
-    resolvedAt: NOW - 50 * 60 * 60_000,
-    resolution: { kind: 'dismissed', at: NOW - 50 * 60 * 60_000, actor: 'user', payload: { type: 'dismiss' } },
-    firstSeenAt: NOW - 60 * 60 * 60_000,
-    lastSeenAt: NOW - 50 * 60 * 60_000,
-    updatedAt: NOW - 50 * 60 * 60_000,
-    dedupeKey: 'preview|panel|resolved-4',
-  }),
-]
-
 /** Scripted transport data of one panel state. */
 interface PanelData {
   readonly items: readonly OpenItemRecord[]
-  readonly resolved: readonly OpenItemRecord[]
-  readonly resolvedTotal: number
-  readonly globalOpen: number
   /** The first read fails at the carrier, which is the panel's cold offline state. */
   readonly offline: boolean
 }
 
 const PANEL_DATA: PanelData = {
-  items: [...PANEL_NEEDS_YOU, PANEL_WAITING, ...PANEL_CANDIDATES],
-  resolved: PANEL_RESOLVED,
-  resolvedTotal: 4,
-  globalOpen: 7,
+  items: [...PANEL_NEEDS_YOU, PANEL_WAITING],
   offline: false,
 }
 
-const PANEL_EMPTY_DATA: PanelData = { items: [], resolved: [], resolvedTotal: 0, globalOpen: 0, offline: false }
+const PANEL_EMPTY_DATA: PanelData = { items: [], offline: false }
 
 const PANEL_OFFLINE_DATA: PanelData = { ...PANEL_DATA, offline: true }
 
 /** The fake route face behind the real panel store. */
 function panelTransportOf(data: PanelData): InboxTransport {
-  const hello = pageHelloOf({
-    ...EMPTY_PAGE_SNAPSHOT,
-    counts: { ...EMPTY_PAGE_SNAPSHOT.counts, needsYou: data.globalOpen },
-  })
+  const hello = pageHelloOf(EMPTY_PAGE_SNAPSHOT)
   return {
     hello: async () => hello,
     list: async () => {
       if (data.offline) throw new OpenItemsRpcError('transport', 'offline')
       return { snapshot: pageSnapshotOf(data.items) }
     },
-    register: async () => ({ items: data.resolved, total: data.resolvedTotal, earlierRecordsPruned: false }),
+    register: async () => ({ items: [], total: 0, earlierRecordsPruned: false }),
     reply: async request => previewReplyValue(data.items[0] ?? makeItem(), request),
     delivery: async () => ({}),
     dismiss: async () => ({ item: data.items[0] ?? makeItem() }),
@@ -1837,6 +1751,16 @@ function panelTransportOf(data: PanelData): InboxTransport {
     reopen: async () => ({ item: data.items[0] ?? makeItem() }),
     delete: async () => ({ item: data.items[0] ?? makeItem() }),
   }
+}
+
+/** The settle face the panel receives in this composition. */
+const PANEL_SETTLE: SettleController = {
+  capabilities: () => ({ clientSettle: false, hostSettle: false, message: true }),
+  routeFor: () => 'message',
+  planFor: () => ({ track: 'message', settles: false, steers: false, requiresWakeConfirmation: false }),
+  canAnswer: item => item.state === 'open',
+  canDecideApproval: () => true,
+  answer: async () => ({ kind: 'unavailable', reason: 'no-carrier' }),
 }
 
 /**
@@ -1848,10 +1772,14 @@ function panelPropsOf(data: PanelData): OpenItemsPanelProps {
   const injected: OpenItemsPanelInjected = {
     transport: panelTransportOf(data),
     pollMs: 0,
+    settle: PANEL_SETTLE,
+    sessionTitle: () => 'Shared UI foundations',
     openInbox: noop,
+    dismiss: async item => ({ item }),
+    snooze: async item => ({ item }),
+    openNewChat: { available: () => true, open: () => true },
     answerSignal: createAnswerSignalStore(() => NOW),
     onConnectionReset: () => () => {},
-    reveal: () => 'revealed',
     handoff: () => 'revealed',
     canRevealAsk: true,
     clock: () => NOW,
@@ -1869,8 +1797,8 @@ const EMPTY_PANEL_PROPS = panelPropsOf(PANEL_EMPTY_DATA)
 const OFFLINE_PANEL_PROPS = panelPropsOf(PANEL_OFFLINE_DATA)
 
 /**
- * `panel`: the real session digest in a fixed right-sidebar box.
- * `state=empty` is the never-raised session; `state=offline` is a cold read
+ * `panel`: the real current-chat panel in a fixed right-sidebar box.
+ * `state=empty` is the chat that raised nothing; `state=offline` is a cold read
  * that failed at the carrier (the state panel owns the body).
  */
 function PanelScenario({ state }: { readonly state: string | undefined }): ReactNode {
