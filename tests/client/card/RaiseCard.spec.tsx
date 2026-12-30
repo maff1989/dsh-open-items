@@ -22,6 +22,7 @@ import {
   cardItem,
   chatOf,
   fireEvent,
+  legacyMetaOf,
   makeRecord,
   makeSnapshot,
   makeTransport,
@@ -76,6 +77,56 @@ describe('turn association', () => {
     renderRaiseCard({ chat: chatOf({ 4: [] }), transport })
     expect(transport.list).not.toHaveBeenCalled()
     expect(document.querySelector('[data-raise-turn]')).toBeNull()
+  })
+
+  it('drops a list result with foreign-session rows and its large total', () => {
+    const transport = makeTransport()
+    const chat = chatOf({
+      4: [toolResultNode('call-list', 12, metaOf([
+        cardItem({ id: 'own', title: 'Own row' }),
+        cardItem({ id: 'foreign', title: 'Foreign row', sessionId: 'session-2' }),
+      ], { action: 'list', total: 205, truncated: true }))],
+    })
+    renderRaiseCard({ turn: 4, seq: 40, chat, transport })
+    expect(document.querySelector('[data-raise-turn]')).toBeNull()
+    expect(screen.queryByText('Own row')).toBeNull()
+    expect(screen.queryByText('Foreign row')).toBeNull()
+    expect(screen.queryByText(/205/u)).toBeNull()
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+    expect(transport.list).not.toHaveBeenCalled()
+  })
+
+  it('drops a resolve or dismiss result', () => {
+    for (const action of ['resolve', 'dismiss'] as const) {
+      const transport = makeTransport()
+      const chat = chatOf({ 4: [toolResultNode('call-1', 12, metaOf([cardItem()], { action }))] })
+      renderRaiseCard({ turn: 4, seq: 40, chat, transport })
+      expect(document.querySelector('[data-raise-turn]')).toBeNull()
+      expect(screen.queryByText('Which registry should the build use?')).toBeNull()
+      expect(transport.list).not.toHaveBeenCalled()
+      cleanup()
+    }
+  })
+
+  it('renders a legacy raise from its own Session and call', () => {
+    renderRaiseCard({ meta: legacyMetaOf([cardItem()]) })
+    expect(screen.getByText('Which registry should the build use?')).toBeTruthy()
+    expect(screen.getByText('1 of 1')).toBeTruthy()
+  })
+
+  it('drops legacy rows from another call or Session', () => {
+    const transport = makeTransport()
+    const chat = chatOf({
+      4: [toolResultNode('call-1', 12, legacyMetaOf([
+        cardItem({ id: 'other-call', title: 'Other call', callId: 'call-9' }),
+        cardItem({ id: 'other-session', title: 'Other session', sessionId: 'session-2' }),
+      ]))],
+    })
+    renderRaiseCard({ turn: 4, seq: 40, chat, transport })
+    expect(document.querySelector('[data-raise-turn]')).toBeNull()
+    expect(screen.queryByText('Other call')).toBeNull()
+    expect(screen.queryByText('Other session')).toBeNull()
+    expect(transport.list).not.toHaveBeenCalled()
   })
 })
 

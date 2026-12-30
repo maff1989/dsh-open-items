@@ -302,13 +302,25 @@ export interface CardItem {
   readonly reply: ReplyDescriptor
 }
 
-/** Versioned card payload. `v` must bump on a breaking change. */
-export interface CardMeta {
+/** Card payload written before the result recorded its tool action. */
+export interface CardMetaV1 {
   readonly v: 1
   readonly items: readonly CardItem[]
   readonly total: number
   readonly truncated: boolean
 }
+
+/** Card payload that records the action that produced the result. */
+export interface CardMetaV2 {
+  readonly v: 2
+  readonly action: OpenItemsToolAction
+  readonly items: readonly CardItem[]
+  readonly total: number
+  readonly truncated: boolean
+}
+
+/** Versioned card payload. `v` must bump on a breaking change. */
+export type CardMeta = CardMetaV1 | CardMetaV2
 
 // ---------------------------------------------------------------------------
 // Read views and queries shared by the Host service and the UI

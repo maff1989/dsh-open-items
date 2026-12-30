@@ -13,6 +13,11 @@
  *   durable record, so replaying a transcript tells the truth about what
  *   happened (`recorded` is never rendered as `applied`).
  *
+ * A result whose recorded action is `list`, `resolve` or `dismiss` is not a
+ * raise: it renders one quiet summary line and never item rows or answer
+ * controls. A legacy result with no row belonging to this Session and call is
+ * dropped the same way.
+ *
  * `raiseSeatAvailable()` is the capability probe: on a host that does not
  * declare the turn-tail seat (or a composition that cannot register into it) it
  * returns `false`, and this row keeps the live controls as the documented
@@ -36,7 +41,7 @@ import { useAnswering } from './answering'
 import { askHandoffOf } from './ask'
 import { CardItem, FallbackRow, PointerItem, raisedLabel, type RowContext } from './CardItem'
 import { effectiveItem, type EffectiveItem } from './items'
-import { parseCardMeta, recordedErrorText, recordedSummary } from './meta'
+import { parseCardMeta, raiseRowsOf, recordedErrorText, recordedSummary } from './meta'
 import { useSessionScope } from './session'
 import type { OpenItemsCardProps, OpenItemsToolBlock } from './slot-contracts'
 
@@ -51,6 +56,11 @@ export function OpenItemsCard(props: OpenItemsCardProps): ReactNode {
   const block: OpenItemsToolBlock | undefined = phase === 'result' ? props.block : undefined
   const callId = props.callId
   const parsed = useMemo(() => (block === undefined ? undefined : parseCardMeta(block.meta)), [block])
+  const rows = useMemo(
+    () => (parsed === undefined ? undefined : raiseRowsOf(parsed, { sessionId, callId })),
+    [parsed, sessionId, callId],
+  )
+  const hasRaiseRows = rows !== undefined && rows.items.length > 0
 
   const answering = useAnswering({
     transport,
@@ -61,9 +71,9 @@ export function OpenItemsCard(props: OpenItemsCardProps): ReactNode {
   })
   const { hydrate } = answering
   useEffect(() => {
-    if (phase !== 'result') return
+    if (phase !== 'result' || !hasRaiseRows) return
     hydrate()
-  }, [phase, hydrate])
+  }, [phase, hasRaiseRows, hydrate])
 
   const scope = useSessionScope({
     sessionId,
@@ -113,6 +123,11 @@ export function OpenItemsCard(props: OpenItemsCardProps): ReactNode {
     )
   }
 
+  if (rows === undefined || rows.items.length === 0) {
+    const summary = recordedSummary(block)
+    return <QuietSummary t={t} {...(summary === undefined ? {} : { summary })} />
+  }
+
   // The turn-tail seat is the live surface. Probing at render (not at apply)
   // avoids an activation-order false negative: the transcript cannot render
   // before the Chat plugin declared its Slot.
@@ -142,7 +157,7 @@ export function OpenItemsCard(props: OpenItemsCardProps): ReactNode {
     },
     onToggleConflict: answering.toggleConflict,
   }
-  const items = parsed.items.map(view => effectiveItem(view, answering.records.get(view.id)))
+  const items = rows.items.map(view => effectiveItem(view, answering.records.get(view.id)))
 
   return (
     <section
@@ -154,7 +169,7 @@ export function OpenItemsCard(props: OpenItemsCardProps): ReactNode {
     >
       <header className="dsh-oi-cardHead">
         <span className="dsh-oi-cardTool">{t('card.toolTitle')}</span>
-        <span className="dsh-oi-cardCount">{raisedLabel(t, parsed.total)}</span>
+        <span className="dsh-oi-cardCount">{raisedLabel(t, rows.total)}</span>
       </header>
       <ul className="dsh-oi-cardItems">
         {items.slice(0, LIMITS.cardMaxItems).map(item => (
@@ -170,16 +185,34 @@ export function OpenItemsCard(props: OpenItemsCardProps): ReactNode {
             )
         ))}
       </ul>
-      {parsed.hidden > 0 && (
+      {rows.hidden > 0 && (
         <div className="dsh-oi-cardFooter">
-          <span className="dsh-oi-cardFooterText">{t('card.andMore', { count: parsed.hidden })}</span>
+          <span className="dsh-oi-cardFooterText">{t('card.andMore', { count: rows.hidden })}</span>
           <div className="dsh-oi-cardFooterActions">
             <Button size="sm" variant="outline" onClick={() => { openInbox() }}>
-              {t('card.reviewAll', { count: parsed.total })}
+              {t('card.reviewAll', { count: rows.total })}
             </Button>
           </div>
         </div>
       )}
+    </section>
+  )
+}
+
+/**
+ * One quiet line for a result that records no raise this surface may render.
+ * It keeps the tool call visible without item rows, counts or answer controls.
+ */
+function QuietSummary(props: {
+  readonly t: OpenItemsCardProps['t']
+  readonly summary?: string
+}): ReactNode {
+  return (
+    <section className="dsh-oi-card" aria-label={props.t('card.toolTitle')} data-tool="open_items">
+      <header className="dsh-oi-cardHead">
+        <span className="dsh-oi-cardTool">{props.t('card.toolTitle')}</span>
+      </header>
+      {props.summary !== undefined && <p className="dsh-oi-cardSummary">{props.summary}</p>}
     </section>
   )
 }

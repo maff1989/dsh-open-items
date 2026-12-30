@@ -16,7 +16,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { vi } from 'vitest'
 
 import type { ReplyRequest, ReplyValue } from '../../../src/shared/protocol'
-import type { CardItem, CardMeta, OpenItemRecord } from '../../../src/shared/schema'
+import type { CardItem, CardMeta, CardMetaV1, CardMetaV2, OpenItemRecord } from '../../../src/shared/schema'
 import { createAnswerSignalStore, type AnswerSignalStore } from '../../../src/client/data/answer-signal'
 import { cardEn, type OpenItemsCardKey } from '../../../src/client/ui/card/card-locales'
 import { OpenItemsCard } from '../../../src/client/ui/card/OpenItemsCard'
@@ -67,8 +67,13 @@ export function cardItem(overrides: Partial<CardItem> = {}): CardItem {
   }
 }
 
-/** One v1 card payload. */
-export function metaOf(items: readonly CardItem[], overrides: Partial<CardMeta> = {}): CardMeta {
+/** One v2 card payload; a raise unless the override names another action. */
+export function metaOf(items: readonly CardItem[], overrides: Partial<CardMetaV2> = {}): CardMeta {
+  return { v: 2, action: 'raise', items, total: items.length, truncated: false, ...overrides }
+}
+
+/** One legacy v1 card payload, as an older Host wrote it. */
+export function legacyMetaOf(items: readonly CardItem[], overrides: Partial<CardMetaV1> = {}): CardMetaV1 {
   return { v: 1, items, total: items.length, truncated: false, ...overrides }
 }
 

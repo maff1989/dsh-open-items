@@ -15,7 +15,9 @@
  * 3. keeps a settled `tool-result` whose wire name is `open_items` and whose
  *    `seq` is at or before the Turn's closing sequence — the same bound the
  *    shipped `schedule` turn-tail card applies to its Turn data;
- * 4. parses each result's recorded `meta` with the existing defensive reader and
+ * 4. parses each result's recorded `meta` with the existing defensive reader,
+ *    keeps only the rows that may render as raises (a recorded non-raise action
+ *    contributes none; a legacy payload must match this Session and call), and
  *    merges the rows by item id (the newest raise snapshot wins per item).
  *
  * Why this is safe: step 1 is an engine-owned association, not a heuristic, so a
@@ -26,7 +28,7 @@
  * @module dsh-open-items/client/ui/card/raises
  */
 import type { CardItemView } from './meta'
-import { parseCardMeta } from './meta'
+import { parseCardMeta, raiseRowsOf } from './meta'
 import { OPEN_ITEMS_TOOL_NAME } from './slot-contracts'
 
 /** Structural slice of the host's `TurnLocation` the raise card reads. */
@@ -197,19 +199,21 @@ export function sameRaises(left: readonly RaiseCall[], right: readonly RaiseCall
  *
  * A later call in the same Turn can re-raise an item (with a newer version); the
  * row keeps its first position with its newest snapshot, so the pager is stable
- * while the CAS token the answer carries is the newest one.
+ * while the CAS token the answer carries is the newest one. Only rows that may
+ * render as raises survive: non-raise actions are dropped, and a legacy payload
+ * must match the rendering Session and its call.
  * @param calls - the Turn's raise calls, in settlement order.
+ * @param sessionId - the Session rendering the card.
  * @returns the distinct rows plus the reported/hidden counts.
  */
-export function raisedItemsOf(calls: readonly RaiseCall[]): RaisedItems {
+export function raisedItemsOf(calls: readonly RaiseCall[], sessionId: string): RaisedItems {
   const order: string[] = []
   const latest = new Map<string, CardItemView>()
   let hidden = 0
   for (const call of calls) {
-    const parsed = parseCardMeta(call.meta)
-    if (parsed.kind !== 'card') continue
-    hidden += parsed.hidden
-    for (const item of parsed.items) {
+    const rows = raiseRowsOf(parseCardMeta(call.meta), { sessionId, callId: call.callId })
+    hidden += rows.hidden
+    for (const item of rows.items) {
       if (!latest.has(item.id)) order.push(item.id)
       latest.set(item.id, item)
     }

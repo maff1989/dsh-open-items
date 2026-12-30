@@ -771,12 +771,13 @@ function renderOpenItems(_args: unknown, value: OpenItemsToolValue): { type: 'te
 
 /**
  * Versioned card payload for the client's tool card (`tool/result.meta`).
- * @param _args - validated arguments (unused).
+ * @param args - validated arguments; the action is recorded so the client can
+ *   tell a raise result from a list, resolve or dismiss result.
  * @param value - canonical value.
- * @returns the `CardMeta` v1 projection (bounded to `cardMaxItems`).
+ * @returns the `CardMeta` v2 projection (bounded to `cardMaxItems`).
  */
 function presentationMetaOpenItems(
-  _args: unknown,
+  args: { readonly action: OpenItemsAction },
   value: OpenItemsToolValue,
   service: OpenItemsService,
 ): JsonValue {
@@ -784,7 +785,8 @@ function presentationMetaOpenItems(
     .map(item => service.get(item.id))
     .filter((record): record is OpenItemRecord => record !== undefined)
   const meta: CardMeta = {
-    v: 1,
+    v: 2,
+    action: args.action,
     items: toCardItems(records),
     total: value.total,
     truncated: value.truncated,

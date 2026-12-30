@@ -78,7 +78,7 @@ export function RaiseCard(props: RaiseCardProps): ReactNode {
     snapshot => (turnNumber === undefined ? NO_RAISES : raisesOfTurn(snapshot, turnNumber, bound)),
     sameRaises,
   )
-  const parsed = useMemo(() => raisedItemsOf(calls), [calls])
+  const parsed = useMemo(() => raisedItemsOf(calls, sessionId), [calls, sessionId])
 
   const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set())
   const [cursor, setCursor] = useState(0)
@@ -98,7 +98,7 @@ export function RaiseCard(props: RaiseCardProps): ReactNode {
     },
   })
 
-  const hasRaises = calls.length > 0
+  const hasRaises = parsed.items.length > 0
   const { hydrate } = answering
   useEffect(() => {
     // A Turn that raised nothing must not cost a read: every completed Turn in

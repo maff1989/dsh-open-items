@@ -8,6 +8,7 @@ import { LIMITS } from '../../../src/shared/protocol'
 import { cardEn } from '../../../src/client/ui/card/card-locales'
 import {
   parseCardMeta,
+  raiseRowsOf,
   recordedErrorText,
   recordedSummary,
   CARD_KIND_LABEL,
@@ -37,11 +38,21 @@ function wireMeta(items: readonly unknown[], overrides: Record<string, unknown> 
   return { v: 1, items, total: items.length, truncated: false, ...overrides }
 }
 
+/** One valid v2 card payload. */
+function wireMetaV2(
+  items: readonly unknown[],
+  action = 'raise',
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return { v: 2, action, items, total: items.length, truncated: false, ...overrides }
+}
+
 describe('parseCardMeta', () => {
-  it('reads a v1 payload into one card row', () => {
+  it('reads a v1 payload into one card row without an action', () => {
     const parsed = parseCardMeta(wireMeta([wireItem()]))
     expect(parsed.kind).toBe('card')
     if (parsed.kind !== 'card') return
+    expect(parsed.action).toBeUndefined()
     expect(parsed.total).toBe(1)
     expect(parsed.hidden).toBe(0)
     expect(parsed.items).toHaveLength(1)
@@ -60,16 +71,42 @@ describe('parseCardMeta', () => {
     expect(item.reply.options).toEqual(['Corporate', 'Public npm'])
   })
 
+  it('reads a v2 payload with its recorded tool action', () => {
+    for (const action of ['raise', 'list', 'resolve', 'dismiss'] as const) {
+      const parsed = parseCardMeta(wireMetaV2([wireItem()], action))
+      expect(parsed.kind).toBe('card')
+      if (parsed.kind !== 'card') continue
+      expect(parsed.action).toBe(action)
+      expect(parsed.items).toHaveLength(1)
+    }
+  })
+
+  it('reads a v2 payload with no rows as a card instead of a legacy shape', () => {
+    const parsed = parseCardMeta(wireMetaV2([], 'list', { total: 205, truncated: true }))
+    expect(parsed.kind).toBe('card')
+    if (parsed.kind !== 'card') return
+    expect(parsed.action).toBe('list')
+    expect(parsed.items).toEqual([])
+    expect(parsed.total).toBe(205)
+    expect(parsed.hidden).toBe(205)
+  })
+
   it('treats absent, unreadable, older and malformed payloads as legacy', () => {
     expect(parseCardMeta(undefined)).toEqual({ kind: 'legacy', reason: 'absent' })
     expect(parseCardMeta(null)).toEqual({ kind: 'legacy', reason: 'absent' })
     expect(parseCardMeta('card')).toEqual({ kind: 'legacy', reason: 'shape' })
     expect(parseCardMeta({ v: 0, items: [] })).toEqual({ kind: 'legacy', reason: 'version' })
-    expect(parseCardMeta({ v: 2, items: [] })).toEqual({ kind: 'legacy', reason: 'version' })
+    expect(parseCardMeta({ v: 3, items: [] })).toEqual({ kind: 'legacy', reason: 'version' })
     expect(parseCardMeta({ v: 1 })).toEqual({ kind: 'legacy', reason: 'shape' })
     expect(parseCardMeta({ v: 1, items: 'nope' })).toEqual({ kind: 'legacy', reason: 'shape' })
     expect(parseCardMeta(wireMeta([]))).toEqual({ kind: 'legacy', reason: 'shape' })
     expect(parseCardMeta(wireMeta([null, 42, { id: 1 }]))).toEqual({ kind: 'legacy', reason: 'shape' })
+  })
+
+  it('treats a v2 payload without a known action as legacy shape', () => {
+    expect(parseCardMeta({ v: 2, items: [wireItem()] })).toEqual({ kind: 'legacy', reason: 'shape' })
+    expect(parseCardMeta(wireMetaV2([wireItem()], 'archive'))).toEqual({ kind: 'legacy', reason: 'shape' })
+    expect(parseCardMeta({ v: 2, action: 'raise', items: 'nope' })).toEqual({ kind: 'legacy', reason: 'shape' })
   })
 
   it('caps the printed rows at five and reports the hidden remainder', () => {
@@ -123,6 +160,67 @@ describe('parseCardMeta', () => {
     if (parsed.kind !== 'card') throw new Error('expected a card')
     expect(parsed.items[0]?.detailPreview?.length).toBeLessThanOrEqual(LIMITS.cardDetailPreviewChars)
     expect(parsed.items[0]?.detailPreview?.endsWith('…')).toBe(true)
+  })
+})
+
+describe('raiseRowsOf', () => {
+  const scope = { sessionId: 'session-1', callId: 'call-1' }
+
+  it('keeps the rows and reported bounds of a raise result', () => {
+    const rows = raiseRowsOf(
+      parseCardMeta(wireMetaV2([wireItem()], 'raise', { total: 3, truncated: true })),
+      scope,
+    )
+    expect(rows.items).toHaveLength(1)
+    expect(rows.total).toBe(3)
+    expect(rows.hidden).toBe(2)
+  })
+
+  it('drops a list result with foreign-session rows and its large total', () => {
+    const meta = wireMetaV2([
+      wireItem({ id: 'own', sessionId: 'session-1' }),
+      wireItem({ id: 'foreign', sessionId: 'session-2' }),
+    ], 'list', { total: 205, truncated: true })
+    const rows = raiseRowsOf(parseCardMeta(meta), scope)
+    expect(rows.items).toEqual([])
+    expect(rows.total).toBe(0)
+    expect(rows.hidden).toBe(0)
+  })
+
+  it('drops resolve and dismiss results', () => {
+    for (const action of ['resolve', 'dismiss'] as const) {
+      const rows = raiseRowsOf(parseCardMeta(wireMetaV2([wireItem()], action)), scope)
+      expect(rows.items).toEqual([])
+      expect(rows.total).toBe(0)
+      expect(rows.hidden).toBe(0)
+    }
+  })
+
+  it('keeps a legacy raise only for the rendering Session and call', () => {
+    const meta = wireMeta([
+      wireItem({ id: 'own' }),
+      wireItem({ id: 'other-call', callId: 'call-2' }),
+      wireItem({ id: 'other-session', sessionId: 'session-2' }),
+      wireItem({ id: 'no-call', callId: undefined }),
+    ], { total: 9, truncated: true })
+    const rows = raiseRowsOf(parseCardMeta(meta), scope)
+    expect(rows.items.map(item => item.id)).toEqual(['own', 'no-call'])
+    expect(rows.total).toBe(2)
+    expect(rows.hidden).toBe(0)
+  })
+
+  it('drops legacy rows that all belong to another call or Session', () => {
+    const meta = wireMeta([
+      wireItem({ callId: 'call-2' }),
+      wireItem({ sessionId: 'session-2' }),
+    ])
+    const rows = raiseRowsOf(parseCardMeta(meta), scope)
+    expect(rows.items).toEqual([])
+    expect(rows.total).toBe(0)
+  })
+
+  it('returns no rows for a legacy payload', () => {
+    expect(raiseRowsOf(parseCardMeta(undefined), scope).items).toEqual([])
   })
 })
 

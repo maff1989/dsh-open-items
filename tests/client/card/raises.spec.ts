@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import type { CardItem, CardMeta } from '../../../src/shared/schema'
+import type { CardItem, CardMetaV1, CardMetaV2 } from '../../../src/shared/schema'
 import {
   NO_RAISES,
   raiseBoundOf,
@@ -20,8 +20,13 @@ import {
   type RaiseChatSnapshotLike,
 } from '../../../src/client/ui/card/raises'
 
-/** One v1 card payload. */
-function metaOf(items: readonly CardItem[], overrides: Partial<CardMeta> = {}): CardMeta {
+/** One v2 card payload; a raise unless the override names another action. */
+function metaOf(items: readonly CardItem[], overrides: Partial<CardMetaV2> = {}): CardMetaV2 {
+  return { v: 2, action: 'raise', items, total: items.length, truncated: false, ...overrides }
+}
+
+/** One legacy v1 card payload. */
+function legacyMetaOf(items: readonly CardItem[], overrides: Partial<CardMetaV1> = {}): CardMetaV1 {
   return { v: 1, items, total: items.length, truncated: false, ...overrides }
 }
 
@@ -143,7 +148,7 @@ describe('raisedItemsOf', () => {
       { callId: 'call-1', seq: 10, meta: metaOf([item('a', { version: 1 }), item('b')]) },
       { callId: 'call-2', seq: 20, meta: metaOf([item('a', { version: 3, title: 'Re-raised' })]) },
     ]
-    const raised = raisedItemsOf(calls)
+    const raised = raisedItemsOf(calls, 'session-1')
     expect(raised.items.map(row => row.id)).toEqual(['a', 'b'])
     expect(raised.items[0]?.version).toBe(3)
     expect(raised.items[0]?.title).toBe('Re-raised')
@@ -152,10 +157,53 @@ describe('raisedItemsOf', () => {
   it('reports the rows a truncated tool payload could not print', () => {
     const raised = raisedItemsOf([
       { callId: 'call-1', seq: 10, meta: metaOf([item('a'), item('b')], { total: 5, truncated: true }) },
-    ])
+    ], 'session-1')
     expect(raised.items).toHaveLength(2)
     expect(raised.hidden).toBe(3)
     expect(raised.total).toBe(5)
+  })
+
+  it('drops a list result with foreign-session rows and its large total', () => {
+    const listed = metaOf([
+      item('own'),
+      item('foreign', { sessionId: 'session-2' }),
+    ], { action: 'list', total: 205, truncated: true })
+    const raised = raisedItemsOf([{ callId: 'call-list', seq: 10, meta: listed }], 'session-1')
+    expect(raised.items).toEqual([])
+    expect(raised.total).toBe(0)
+    expect(raised.hidden).toBe(0)
+  })
+
+  it('drops resolve and dismiss results', () => {
+    for (const action of ['resolve', 'dismiss'] as const) {
+      const raised = raisedItemsOf([
+        { callId: 'call-1', seq: 10, meta: metaOf([item('a')], { action }) },
+      ], 'session-1')
+      expect(raised.items).toEqual([])
+      expect(raised.total).toBe(0)
+      expect(raised.hidden).toBe(0)
+    }
+  })
+
+  it('keeps a legacy raise only for its own Session and call', () => {
+    const legacy = legacyMetaOf([
+      item('own'),
+      item('other-call', { callId: 'call-9' }),
+      item('other-session', { sessionId: 'session-2' }),
+      item('no-call', { callId: undefined }),
+    ], { total: 8, truncated: true })
+    const raised = raisedItemsOf([{ callId: 'call-1', seq: 10, meta: legacy }], 'session-1')
+    expect(raised.items.map(row => row.id)).toEqual(['own', 'no-call'])
+    expect(raised.total).toBe(2)
+    expect(raised.hidden).toBe(0)
+  })
+
+  it('never inflates a legacy result total from meta.total', () => {
+    const legacy = legacyMetaOf([item('no-call', { callId: undefined })], { total: 205, truncated: true })
+    const raised = raisedItemsOf([{ callId: 'call-list', seq: 10, meta: legacy }], 'session-1')
+    expect(raised.items.map(row => row.id)).toEqual(['no-call'])
+    expect(raised.total).toBe(1)
+    expect(raised.hidden).toBe(0)
   })
 
   it('skips unreadable payloads instead of throwing', () => {
@@ -163,7 +211,7 @@ describe('raisedItemsOf', () => {
       { callId: 'call-1', seq: 10, meta: undefined },
       { callId: 'call-2', seq: 11, meta: { v: 2, items: [] } },
       { callId: 'call-3', seq: 12, meta: metaOf([item('a')]) },
-    ])
+    ], 'session-1')
     expect(raised.items.map(row => row.id)).toEqual(['a'])
   })
 })

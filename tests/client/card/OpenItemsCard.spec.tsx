@@ -24,6 +24,7 @@ import {
   cardItem,
   cardT,
   fireEvent,
+  legacyMetaOf,
   makeRecord,
   makeSnapshot,
   makeTransport,
@@ -103,6 +104,52 @@ describe('pointer row (raise seat present)', () => {
     expect(screen.getByText('and 2 more')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Review all 7' }))
     expect(openInbox).toHaveBeenCalledWith()
+  })
+})
+
+describe('non-raise results', () => {
+  it('renders no item rows or answer controls for a list result with foreign-session rows', () => {
+    const transport = makeTransport()
+    const items = [
+      cardItem({ id: 'own', title: 'Own row' }),
+      cardItem({ id: 'foreign', title: 'Foreign row', sessionId: 'session-2' }),
+    ]
+    renderCard({ transport, meta: metaOf(items, { action: 'list', total: 205, truncated: true }) })
+    expect(screen.getByText('Open items')).toBeTruthy()
+    expect(document.querySelectorAll('.dsh-oi-cardItem')).toHaveLength(0)
+    expect(screen.queryByText('Own row')).toBeNull()
+    expect(screen.queryByText('Foreign row')).toBeNull()
+    expect(screen.queryByText(/205/u)).toBeNull()
+    expect(screen.queryByText(/items? raised/u)).toBeNull()
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Answer' })).toBeNull()
+    expect(transport.list).not.toHaveBeenCalled()
+  })
+
+  it('never falls back to live controls for a list result without the raise seat', () => {
+    const transport = makeTransport()
+    renderCard({
+      transport,
+      raiseSeat: false,
+      meta: metaOf([cardItem()], { action: 'list', total: 205, truncated: true }),
+    })
+    expect(document.querySelectorAll('.dsh-oi-cardItem')).toHaveLength(0)
+    expect(screen.queryByText(/205/u)).toBeNull()
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Answer' })).toBeNull()
+    expect(transport.list).not.toHaveBeenCalled()
+  })
+
+  it('renders no item rows or answer controls for a resolve or dismiss result', () => {
+    for (const action of ['resolve', 'dismiss'] as const) {
+      const transport = makeTransport()
+      renderCard({ transport, meta: metaOf([cardItem()], { action }) })
+      expect(document.querySelectorAll('.dsh-oi-cardItem')).toHaveLength(0)
+      expect(screen.queryByText('Which registry should the build use?')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Answer' })).toBeNull()
+      expect(transport.list).not.toHaveBeenCalled()
+      cleanup()
+    }
   })
 })
 
@@ -247,10 +294,31 @@ describe('degraded states', () => {
 })
 
 describe('no-control rules', () => {
-  it('does not answer a foreign call id', async () => {
+  it('does not answer a v2 raise row from another call', async () => {
     renderCard({ items: [cardItem({ callId: 'call-other' })] })
     await screen.findByText(/raised earlier and is answered in Open items/u)
     expect(screen.queryByRole('button', { name: 'Answer' })).toBeNull()
+  })
+
+  it('drops a legacy row from another call', () => {
+    renderCard({ meta: legacyMetaOf([cardItem({ callId: 'call-other' })]) })
+    expect(screen.queryByText('Which registry should the build use?')).toBeNull()
+    expect(document.querySelectorAll('.dsh-oi-cardItem')).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: 'Answer' })).toBeNull()
+  })
+
+  it('drops a legacy row from another session', () => {
+    renderCard({ meta: legacyMetaOf([cardItem({ sessionId: 'session-2' })]) })
+    expect(screen.queryByText('Which registry should the build use?')).toBeNull()
+    expect(document.querySelectorAll('.dsh-oi-cardItem')).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: 'Answer' })).toBeNull()
+  })
+
+  it('keeps a legacy raise from the same Session and call', () => {
+    renderCard({ meta: legacyMetaOf([cardItem()]) })
+    expect(screen.getByText('Which registry should the build use?')).toBeTruthy()
+    expect(screen.getByText('1 item raised')).toBeTruthy()
+    expect(document.querySelectorAll('.dsh-oi-cardItem')).toHaveLength(1)
   })
 
   it('explains a subagent session instead of offering controls', async () => {

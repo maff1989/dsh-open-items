@@ -1,6 +1,6 @@
 /**
  * Defensive reader for the card contract carried in `tool/result.meta`
- * (`CardMeta` v1, see `src/shared/schema.ts`).
+ * (`CardMeta` v2, with a v1 legacy fallback, see `src/shared/schema.ts`).
  *
  * The value arrives from the durable Session log, so it can be older than this
  * build, hand-edited, or truncated by an editor. Every field is therefore read
@@ -12,7 +12,12 @@
  * @module dsh-open-items/client/ui/card/meta
  */
 import { LIMITS } from '../../../shared/protocol'
-import type { OpenItemKind, OpenItemState, ReplyDescriptor } from '../../../shared/schema'
+import type {
+  OpenItemKind,
+  OpenItemState,
+  OpenItemsToolAction,
+  ReplyDescriptor,
+} from '../../../shared/schema'
 import type { OpenItemsCardKey } from './card-locales'
 import type { OpenItemsToolBlock } from './slot-contracts'
 
@@ -21,6 +26,9 @@ const REPLY_CONTROLS = ['option', 'text', 'approve', 'deny', 'task-action'] as c
 
 /** One reply control name. */
 export type ReplyControlName = (typeof REPLY_CONTROLS)[number]
+
+/** Every `open_items` action, for validating a v2 payload's recorded action. */
+const ACTIONS: readonly OpenItemsToolAction[] = ['raise', 'list', 'resolve', 'dismiss']
 
 /** Every item kind, in schema order; used to validate a wire value. */
 const KINDS: readonly OpenItemKind[] = [
@@ -68,6 +76,8 @@ export interface CardItemView {
 export type CardMetaView =
   | {
     readonly kind: 'card'
+    /** The recorded tool action; absent on a legacy v1 payload. */
+    readonly action?: OpenItemsToolAction
     readonly items: readonly CardItemView[]
     readonly total: number
     /** Rows the card does not print (`total` − printed), never negative. */
@@ -76,6 +86,24 @@ export type CardMetaView =
     readonly truncated: boolean
   }
   | { readonly kind: 'legacy'; readonly reason: 'absent' | 'version' | 'shape' }
+
+/** Where a recorded result is rendered: its Session and its tool call. */
+export interface CardScope {
+  readonly sessionId: string
+  readonly callId: string
+}
+
+/** The rows of one recorded result that may render as raises. */
+export interface RaiseRows {
+  readonly items: readonly CardItemView[]
+  /** Printed rows plus rows the payload reported but could not print. */
+  readonly total: number
+  /** Reported rows the card does not step through. */
+  readonly hidden: number
+}
+
+/** No renderable raise rows, identity-stable so selectors stand still. */
+export const NO_RAISE_ROWS: RaiseRows = { items: [], total: 0, hidden: 0 }
 
 /** Collapse whitespace and bound one preview string without changing its words. */
 function preview(value: string, max: number): string {
@@ -97,6 +125,13 @@ function textOf(value: unknown): string | undefined {
 /** Read a finite, non-negative integer field. */
 function countOf(value: unknown, fallback = 0): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback
+}
+
+/** Narrow one wire action; anything else means the payload is unreadable. */
+function actionOf(value: unknown): OpenItemsToolAction | undefined {
+  return typeof value === 'string' && (ACTIONS as readonly string[]).includes(value)
+    ? (value as OpenItemsToolAction)
+    : undefined
 }
 
 /** Narrow one wire kind, keeping an explicit unknown bucket for forward skew. */
@@ -178,24 +213,54 @@ function cardItemOf(value: unknown): CardItemView | undefined {
 export function parseCardMeta(meta: unknown): CardMetaView {
   if (meta === undefined || meta === null) return { kind: 'legacy', reason: 'absent' }
   if (!isRecord(meta)) return { kind: 'legacy', reason: 'shape' }
-  if (meta.v !== 1) return { kind: 'legacy', reason: 'version' }
+  const version = meta.v
+  if (version !== 1 && version !== 2) return { kind: 'legacy', reason: 'version' }
   if (!Array.isArray(meta.items)) return { kind: 'legacy', reason: 'shape' }
+  const action = version === 2 ? actionOf(meta.action) : undefined
+  if (version === 2 && action === undefined) return { kind: 'legacy', reason: 'shape' }
   const items: CardItemView[] = []
   for (const candidate of meta.items) {
     const item = cardItemOf(candidate)
     if (item !== undefined) items.push(item)
     if (items.length >= LIMITS.cardMaxItems) break
   }
-  if (items.length === 0) return { kind: 'legacy', reason: 'shape' }
+  if (version === 1 && items.length === 0) return { kind: 'legacy', reason: 'shape' }
   const total = Math.max(countOf(meta.total, items.length), items.length)
   const hidden = Math.max(0, total - items.length)
   return {
     kind: 'card',
+    ...(action === undefined ? {} : { action }),
     items,
     total,
     hidden,
     truncated: meta.truncated === true || hidden > 0,
   }
+}
+
+/**
+ * The rows one recorded result may render as raises.
+ *
+ * A v2 payload records the action that produced it, so only a `raise` result
+ * is a raise; `list`, `resolve` and `dismiss` results contribute no rows and
+ * no total. A v1 payload recorded no action, so its rows are kept only when
+ * they belong to the rendering Session and this result's call — a row without
+ * a call id may remain for the same Session as a legacy fallback. A v1 total
+ * is never trusted, because it may be a list result's count.
+ * @param parsed - the parsed card payload.
+ * @param scope - the Session rendering the result and the result's call id.
+ * @returns the rows that may render as raises.
+ */
+export function raiseRowsOf(parsed: CardMetaView, scope: CardScope): RaiseRows {
+  if (parsed.kind !== 'card') return NO_RAISE_ROWS
+  if (parsed.action !== undefined) {
+    if (parsed.action !== 'raise' || parsed.items.length === 0) return NO_RAISE_ROWS
+    return { items: parsed.items, total: parsed.total, hidden: parsed.hidden }
+  }
+  const items = parsed.items.filter(item =>
+    item.sessionId === scope.sessionId
+    && (item.callId === undefined || item.callId === scope.callId))
+  if (items.length === 0) return NO_RAISE_ROWS
+  return { items, total: items.length, hidden: 0 }
 }
 
 /**
