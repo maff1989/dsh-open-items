@@ -277,7 +277,8 @@ describe('a recorded answer has no delivery attempt', () => {
       seq: 31,
       at: NOW + 1000,
     }])
-    // Only the item with a real delivery attempt is acknowledged.
+    // The browser-recorded item has no delivery and stays awaiting; the queued
+    // item is acknowledged.
     expect(applied).toBe(1)
     expect(composed.service.get(recordedId)).toMatchObject({
       state: 'awaiting',
@@ -300,6 +301,41 @@ describe('a recorded answer has no delivery attempt', () => {
       },
     })
     expect(composed.service.get(recordedId)?.deliveries).toEqual([])
+  })
+
+  it('acknowledges a model-recorded answer on next-turn evidence', async () => {
+    const composed = await core()
+    const { item } = await composed.service.create({
+      kind: 'decision',
+      title: 'Model recorded?',
+      sessionId: 'session-1',
+    })
+    const answered = await composed.service.answer(
+      item.id,
+      item.version,
+      { type: 'text', text: 'yes' },
+      { actor: 'model' },
+    )
+    expect(answered).toMatchObject({
+      state: 'awaiting',
+      acknowledgement: { state: 'pending' },
+      deliveries: [],
+      resolution: { kind: 'answered', actor: 'model', payload: { type: 'text', text: 'yes' } },
+    })
+
+    const applied = await composed.service.applyEvidence([{
+      type: 'acknowledged',
+      sessionId: 'session-1',
+      kind: 'next-turn',
+      seq: 41,
+      at: NOW + 1000,
+    }])
+    expect(applied).toBe(1)
+    expect(composed.service.get(item.id)).toMatchObject({
+      state: 'resolved',
+      acknowledgement: { state: 'observed', evidence: { kind: 'next-turn', seq: 41 } },
+      resolution: { kind: 'answered', actor: 'model', payload: { type: 'text', text: 'yes' } },
+    })
   })
 
   it('returns the existing item when the same recorded delivery id is replayed', async () => {

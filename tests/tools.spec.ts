@@ -624,4 +624,31 @@ describe('resolve actor', () => {
       payload: { type: 'text', text: 'Friday morning' },
     })
   })
+
+  it('keeps a model-resolved item acknowledgement-eligible for next-turn evidence', async () => {
+    const harness = await setup()
+    const raised = await run(harness, { action: 'raise', title: 'Ship on Friday?' })
+    const id = raised.items[0]!.id
+    await run(harness, { action: 'resolve', id, answer: 'Friday morning' })
+    const answered = harness.store.get(id)!
+    expect(answered).toMatchObject({
+      state: 'awaiting',
+      acknowledgement: { state: 'pending' },
+      deliveries: [],
+      resolution: { kind: 'answered', actor: 'model' },
+    })
+
+    const applied = await harness.service.applyEvidence([{
+      type: 'acknowledged',
+      sessionId: answered.source.sessionId,
+      kind: 'next-turn',
+      seq: 99,
+      at: clockNow + 1000,
+    }])
+    expect(applied).toBe(1)
+    expect(harness.store.get(id)).toMatchObject({
+      state: 'resolved',
+      acknowledgement: { state: 'observed', evidence: { kind: 'next-turn', seq: 99 } },
+    })
+  })
 })

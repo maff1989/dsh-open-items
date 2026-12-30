@@ -493,10 +493,14 @@ export class OpenItemsService extends Service implements CaptureSink, ReplyStore
       if (record.deletedAt !== undefined) return false
       if (record.state !== 'awaiting') return false
       if (record.acknowledgement?.state !== 'pending') return false
-      // Only a non-failed delivery attempt can be acknowledged: a pure record
-      // produced no attempt, so no session evidence can prove it was acted on.
-      // The acknowledgement window remains its honest negative.
-      if (!record.deliveries.some(delivery => delivery.state !== 'failed')) return false
+      // A non-failed delivery attempt can be acknowledged. A delivery-free
+      // answer is also eligible when the model recorded it: the session produced
+      // that answer after seeing it in conversation. A browser pure record has
+      // no attempt and no such evidence, so it stays ineligible and the
+      // acknowledgement window remains its honest negative.
+      const hasDelivery = record.deliveries.some(delivery => delivery.state !== 'failed')
+      const modelRecorded = record.resolution?.kind === 'answered' && record.resolution.actor === 'model'
+      if (!hasDelivery && !modelRecorded) return false
       if (record.source.sessionId !== entry.sessionId) return false
       if (entry.artifactId === undefined) return true
       return record.dedupeKey.endsWith(`|${entry.sessionId}|${entry.artifactId}`)
