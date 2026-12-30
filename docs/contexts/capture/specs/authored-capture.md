@@ -149,7 +149,7 @@ One declared ingress, designed around those three failures:
   ask answers the next; the agent must declare the new one, and the dedupe key lets it.
 - **Roll-up keeps the child's contribution.** A subagent's raise is stored against the root
   conversation with `raisedBy` provenance. The user sees it in the root chat's current-chat panel
-  and the inbox, labelled with the teammate that raised it; a later re-raise by the lead merges
+  and the inbox, labeled with the teammate that raised it; a later re-raise by the lead merges
   with it because the dedupe key is the root session's. Rolled-up items have no Turn-tail banner or
   tool-row pointer in the root until the lead re-raises, because the tool result that produced
   them lives in the child's transcript.

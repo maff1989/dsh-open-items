@@ -197,7 +197,7 @@ are kept apart on purpose: *Answer applied*, *Sent to session*, *Recorded*, and 
 Recovery is by delivery id, so a lost response cannot produce a second message. A pure record is
 not acknowledgement-eligible unless the session recorded the answer itself; its window is the
 honest negative — "no acknowledgement observed" — rather than silence. An unconfirmed wake is
-refused before any write. A delivered reply is a labelled notice, never an impersonation of the
+refused before any write. A delivered reply is a labeled notice, never an impersonation of the
 user.
 
 ## User Stories

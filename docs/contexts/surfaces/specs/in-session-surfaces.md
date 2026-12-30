@@ -148,7 +148,7 @@ this spec relies on:
   the returned outcome; a later rendering states only what the durable record proves. Pending work
   is never presented as success. Answering elsewhere disarms another mounted surface for the same
   item version.
-- **Behaviour and copy stay shared with the page.** The panel does not re-derive the answer
+- **Behavior and copy stay shared with the page.** The panel does not re-derive the answer
   matrix, the wake cost or claim wording; the shared plan and controller own them. Dismiss, snooze
   and undo use the same register seams as the page.
 - **Accessibility and locale.** Pointer actions, the session-header action and panel cards are
@@ -513,7 +513,7 @@ Then  the answer control is disabled with the reason, never shown as a working c
 
 ## Testing Strategy
 
-- **Behavioural tests through the rendered pointer seats, the session-header registration and the
+- **Behavioral tests through the rendered pointer seats, the session-header registration and the
   panel.** Order: pointer counting and action filtering; legacy session/call scoping; quiet
   summaries and degraded results; header registration and its opener; open-panel versus page
   fallback; panel scope and content; card actions; shared answer plan, wake confirmation and
